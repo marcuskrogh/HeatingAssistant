@@ -42,7 +42,7 @@ Agreed agent workspace setup for this repository.
 | Base branch | main |
 | Branch pattern | `swd-<n>-<short-description>` |
 | Open PR by default | true |
-| Merge strategy | merge |
+| Merge strategy | squash (from 28 Nov 2026; see the home repo decision) |
 | Require `gh` for review/ship | true |
 
 ## Pipeline
