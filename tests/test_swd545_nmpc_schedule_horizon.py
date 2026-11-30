@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from heatingassistant.app.runtime import HeatingRuntime
+from heatingassistant.engine.control_engine_preview import _PreparedPreview
 from heatingassistant.engine.const import (
     DEFAULT_FROST_PROTECTION,
     OFF_PERIOD_TMAX,
@@ -316,9 +317,11 @@ def test_preview_passes_schedule_trajectory_on_nmpc_grid(tmp_path: Path) -> None
 
     def _fake_preview(*_args, **kwargs):
         captured["traj"] = kwargs.get("control_trajectory")
-        return {"error": "skip_solve"}
+        return _PreparedPreview(result={"error": "skip_solve"})
 
-    runtime.control_engine.preview_tuning_forecast = _fake_preview  # type: ignore[method-assign]
+    # The NLP is prepared under the control lock and executed after it is
+    # released. This test only checks the trajectory handed to that prepare step.
+    runtime.control_engine.prepare_tuning_preview = _fake_preview  # type: ignore[method-assign]
     result = runtime.preview_tuning_forecast({})
     assert result == {"error": "skip_solve"}
     traj = captured["traj"]
