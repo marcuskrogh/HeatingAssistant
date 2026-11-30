@@ -1468,9 +1468,11 @@ class HeatingRuntime(
             preview_dt = preview_timing.dt_s
         except ValueError:
             return {"error": "invalid_nmpc_timing"}
-        # Serialize against live control cycles — preview mutates shared model
-        # comfort/temps briefly and must not race actuator publishes.
-        if not self._control_lock.acquire(blocking=True, timeout=90.0):
+        # Take a short snapshot of disturbances, the schedule, and a copy of
+        # the plant. The NLP runs after the lock is released so a live P
+        # publish is not blocked for the whole solve. If the lock is already
+        # held, fail immediately instead of waiting out the old 90 s timeout.
+        if not self._control_lock.acquire(blocking=False):
             return {"error": "controller_busy"}
         try:
             disturbances = self._mpc_disturbance_inputs(
@@ -1488,7 +1490,7 @@ class HeatingRuntime(
                     dt_seconds=preview_dt,
                 )
 
-            snapshot = self.control_engine.preview_tuning_forecast(
+            prepared = self.control_engine.prepare_tuning_preview(
                 overrides,
                 self.room_temperatures,
                 outdoor_temp,
@@ -1496,34 +1498,36 @@ class HeatingRuntime(
                 control_trajectory=trajectory,
                 **disturbances,
             )
-            if snapshot.get("error"):
-                return snapshot
-
-            rooms = [dict(room) for room in self._rooms()]
-            if comfort_override is not None:
-                preview_comfort = float(comfort_override)
-                for room in rooms:
-                    room["comfort_offset"] = preview_comfort
-
-            price_tag = self.options.get("price_tag") or "energy_price"
-            if not isinstance(price_tag, str) or not price_tag:
-                price_tag = "energy_price"
-            energy_price = self._coerce_number(self.tag_values.get(price_tag))
-            if energy_price is None and price_tag != "energy_price":
-                energy_price = self._coerce_number(self.tag_values.get("energy_price"))
-
-            return build_app_forecast_payload(
-                rooms=rooms,
-                room_temperatures=self.room_temperatures,
-                outdoor_temp=outdoor_temp,
-                energy_price=energy_price,
-                snapshot=snapshot,
-                plot_forecast_hours=plot_forecast_hours,
-                room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
-                control_trajectory=trajectory,
-            )
         finally:
             self._control_lock.release()
+
+        snapshot = self.control_engine.execute_tuning_preview(prepared)
+        if snapshot.get("error"):
+            return snapshot
+
+        rooms = [dict(room) for room in self._rooms()]
+        if comfort_override is not None:
+            preview_comfort = float(comfort_override)
+            for room in rooms:
+                room["comfort_offset"] = preview_comfort
+
+        price_tag = self.options.get("price_tag") or "energy_price"
+        if not isinstance(price_tag, str) or not price_tag:
+            price_tag = "energy_price"
+        energy_price = self._coerce_number(self.tag_values.get(price_tag))
+        if energy_price is None and price_tag != "energy_price":
+            energy_price = self._coerce_number(self.tag_values.get("energy_price"))
+
+        return build_app_forecast_payload(
+            rooms=rooms,
+            room_temperatures=self.room_temperatures,
+            outdoor_temp=outdoor_temp,
+            energy_price=energy_price,
+            snapshot=snapshot,
+            plot_forecast_hours=plot_forecast_hours,
+            room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            control_trajectory=trajectory,
+        )
 
     def _attrs_for_disturbance(self, tag: str) -> dict[str, Any] | None:
         """Live tag attributes, or the last full forecast payload for that tag."""
