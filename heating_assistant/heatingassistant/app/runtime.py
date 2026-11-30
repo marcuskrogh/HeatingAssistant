@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -262,6 +263,8 @@ class HeatingRuntime(
         self._ticker_stop = threading.Event()
         self._ticker_thread: threading.Thread | None = None
         self._control_lock = threading.Lock()
+        self._preview_job_lock = threading.Lock()
+        self._preview_job: dict[str, Any] | None = None
         self._pe_lock = threading.Lock()
         self._pe_job: dict[str, Any] = {"status": "idle"}
         self._pe_thread: threading.Thread | None = None
@@ -1528,6 +1531,98 @@ class HeatingRuntime(
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
             control_trajectory=trajectory,
         )
+
+    def start_preview_job(
+        self,
+        tuning_params: Mapping[str, Any] | None = None,
+        plot_forecast_hours: float | None = None,
+    ) -> dict[str, Any]:
+        """Start the one preview job. Returns immediately.
+
+        A second start while the job is running returns
+        ``{"error": "preview_in_progress", "job_id", "status": "running"}``.
+        """
+
+        with self._preview_job_lock:
+            current = self._preview_job
+            if current is not None and current.get("status") == "running":
+                return {
+                    "error": "preview_in_progress",
+                    "job_id": current["job_id"],
+                    "status": "running",
+                }
+            job_id = uuid.uuid4().hex
+            self._preview_job = {"job_id": job_id, "status": "running"}
+        thread = threading.Thread(
+            target=self._run_preview_job,
+            args=(job_id, dict(tuning_params or {}), plot_forecast_hours),
+            name="preview-job",
+            daemon=True,
+        )
+        thread.start()
+        return {"job_id": job_id, "status": "running"}
+
+    def preview_job(self, job_id: str) -> dict[str, Any] | None:
+        """Status of the current preview job, or None when the id is unknown."""
+
+        with self._preview_job_lock:
+            job = self._preview_job
+            if job is None or job.get("job_id") != job_id:
+                return None
+            return self._public_preview_job(job)
+
+    def _run_preview_job(
+        self,
+        job_id: str,
+        tuning_params: Mapping[str, Any],
+        plot_forecast_hours: float | None,
+    ) -> None:
+        try:
+            result = self.preview_tuning_forecast(tuning_params, plot_forecast_hours)
+        except Exception as exc:
+            self._finish_preview_job(
+                job_id,
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}"[:300],
+            )
+            return
+        if not isinstance(result, dict):
+            self._finish_preview_job(job_id, status="failed", error="preview_failed")
+            return
+        error = result.get("error")
+        if error:
+            self._finish_preview_job(job_id, status="failed", error=str(error)[:300])
+            return
+        self._finish_preview_job(job_id, status="done", result=result)
+
+    def _finish_preview_job(
+        self,
+        job_id: str,
+        *,
+        status: str,
+        error: str | None = None,
+        result: dict[str, Any] | None = None,
+    ) -> None:
+        with self._preview_job_lock:
+            job = self._preview_job
+            if job is None or job.get("job_id") != job_id:
+                return
+            finished: dict[str, Any] = {"job_id": job_id, "status": status}
+            if status == "failed":
+                finished["error"] = error or "preview_failed"
+            elif status == "done":
+                finished["result"] = result or {}
+            self._preview_job = finished
+
+    @staticmethod
+    def _public_preview_job(job: Mapping[str, Any]) -> dict[str, Any]:
+        status = str(job.get("status") or "running")
+        public: dict[str, Any] = {"job_id": job.get("job_id"), "status": status}
+        if status == "done":
+            public["result"] = job.get("result") or {}
+        elif status == "failed":
+            public["error"] = str(job.get("error") or "preview_failed")
+        return public
 
     def _attrs_for_disturbance(self, tag: str) -> dict[str, Any] | None:
         """Live tag attributes, or the last full forecast payload for that tag."""
