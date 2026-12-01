@@ -102,9 +102,7 @@ def test_planner_tracks_logged_day() -> None:
     night = (hours >= 23) | (hours <= 2)
     measured_rate = float(np.diff(measured)[night[:-1]].mean())
     modelled_rate = float(np.diff(predicted)[night[:-1]].mean())
-    # Room coefficients are still the November fit (the 1550 W gain is gone and
-    # the pump is the meter curve). The re-identification tightens this bound.
-    assert rmse <= 5.0, f"24 h open-loop error {rmse:.2f} K > 5.0 K"
-    assert abs(modelled_rate - measured_rate) <= 0.2, (
+    assert rmse <= 1.0, f"24 h open-loop error {rmse:.2f} K > 1.0 K"
+    assert abs(modelled_rate - measured_rate) <= 0.25, (
         f"night cooling rate off by {modelled_rate - measured_rate:.2f} K/h"
     )

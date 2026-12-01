@@ -16,32 +16,74 @@
       "type": "heat_pump",
       "room": "Living Room",
       "max_power": 9000.0,
-      "power_scale": 1.5,
-      "hvac_mode": "heat"
+      "power_scale": 1.0,
+      "hvac_mode": "heat",
+      "metered_curve": {
+        "q0_w": 2085.31,
+        "q_u_w": 724.44,
+        "q_t_w_per_k": -108.49,
+        "p0_w": 519.48,
+        "p_u_w": 140.12,
+        "p_t_w_per_k": -39.03,
+        "t_min_c": -15.0,
+        "t_max_c": 12.0,
+        "cooling_cop": 2.5
+      }
     }
   ],
   "estimated_params": {
     "active": {
       "rooms": {
         "Living Room": {
-          "thermal_mass": 13293529.957768452,
-          "r_external": 0.009081036045610804,
-          "internal_gain": 1550.0,
-          "solar_scale": 0.17921358484884725,
+          "thermal_mass": 5258065.179833497,
+          "r_external": 0.007617884014164974,
+          "internal_gain": 624.1985922924356,
+          "solar_scale": 0.0,
           "is_estimated": true,
-          "estimated_at": "2026-11-15T00:00:00+00:00",
-          "estimation_source": "holdout-2026-11-08-12"
+          "estimated_at": "2026-12-01T00:00:00+00:00",
+          "estimation_source": "holdout-2026-11-08-24"
         }
       },
       "sources": {
         "Heat pump": {
-          "power_scale": 0.15
+          "power_scale": 1.0,
+          "metered_curve": {
+            "q0_w": 2085.31,
+            "q_u_w": 724.44,
+            "q_t_w_per_k": -108.49,
+            "p0_w": 519.48,
+            "p_u_w": 140.12,
+            "p_t_w_per_k": -39.03,
+            "t_min_c": -15.0,
+            "t_max_c": 12.0,
+            "cooling_cop": 2.5
+          }
         }
       },
-      "estimated_at": "2026-11-15T00:00:00+00:00",
-      "source": "holdout-2026-11-08-12"
+      "estimated_at": "2026-12-01T00:00:00+00:00",
+      "source": "holdout-2026-11-08-24"
     },
     "history": [
+      {
+        "rooms": {
+          "Living Room": {
+            "thermal_mass": 13293529.957768451,
+            "r_external": 0.009081036045610804,
+            "internal_gain": 1550.0,
+            "solar_scale": 0.17921358484884725,
+            "is_estimated": true,
+            "estimated_at": "2026-11-15T00:00:00+00:00",
+            "estimation_source": "holdout-2026-11-08-12"
+          }
+        },
+        "sources": {
+          "Heat pump": {
+            "power_scale": 0.15
+          }
+        },
+        "estimated_at": "2026-11-15T00:00:00+00:00",
+        "source": "holdout-2026-11-08-12"
+      },
       {
         "rooms": {
           "Living Room": {
