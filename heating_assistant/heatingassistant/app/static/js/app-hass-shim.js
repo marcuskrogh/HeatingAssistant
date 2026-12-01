@@ -21,7 +21,16 @@
       ...options,
     });
     if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}: ${await response.text()}`);
+      const text = await response.text();
+      const err = new Error(`${response.status} ${response.statusText}: ${text}`);
+      // Keep the status and the JSON body so callers can show the real reason.
+      err.status = response.status;
+      try {
+        err.body = JSON.parse(text);
+      } catch (_) {
+        err.body = text;
+      }
+      throw err;
     }
     return response.json();
   }
@@ -300,6 +309,17 @@
             method: 'POST',
             body: JSON.stringify(msg),
           });
+        case 'heating_assistant/start_preview_job': {
+          const { type: _type, ...body } = msg;
+          return requestJson('api/forecasts/preview/jobs', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          });
+        }
+        case 'heating_assistant/get_preview_job':
+          return requestJson(
+            `api/forecasts/preview/jobs/${encodeURIComponent(msg.job_id || '')}`,
+          );
         case 'heating_assistant/list_datasets':
           return requestJson(`api/datasets${queryFromMessage(msg)}`);
         case 'heating_assistant/get_dataset':

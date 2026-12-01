@@ -15,6 +15,7 @@ import {
   updateEstimationParams,
 } from '../ha-services.js?v=124';
 import { peSessionOf, mountPeRunningBanner } from '../identification/pe-session.js?v=172';
+import { previewTimeoutSeconds, runPreviewJob } from '../preview-job.js?v=174';
 
 const CONFIG_ENTITY = 'sensor.heating_assistant_controller_config';
 
@@ -691,13 +692,17 @@ function renderTuningIndex(container, rooms, connection, hass) {
     );
   }
 
+  let previewRunning = false;
+
   async function runPreview() {
+    if (previewRunning) return;
     const timingErr = timingError();
     if (timingErr) {
       setPreviewStatus(timingErr, 'error');
       return;
     }
-    setPreviewStatus('Computing control plan…', 'running');
+    previewRunning = true;
+    setPreviewStatus('Computing preview… 0 s', 'running');
     btnPreview.disabled = true;
     previewChartsEl.hidden = true;
     roomSelectorEl.hidden = true;
@@ -709,20 +714,23 @@ function renderTuningIndex(container, rooms, connection, hass) {
         if (Number.isFinite(f)) plotSettings.forecastHours = f;
       }
 
-      const payload = await connection.previewTuningForecast(
-        collectMpcParams(),
-        plotSettings.forecastHours,
-      );
-      if (!payload) {
-        setPreviewStatus('Preview failed — see browser console for details.', 'error');
-        return;
-      }
-      if (payload.error === 'outdoor_temperature_unavailable') {
-        setPreviewStatus('Outdoor temperature is unavailable. A current reading is required to run the preview.', 'error');
+      const params = collectMpcParams();
+      const outcome = await runPreviewJob({
+        start: () => connection.startPreviewJob(params, plotSettings.forecastHours),
+        poll: (jobId) => connection.getPreviewJob(jobId),
+        timeoutS: previewTimeoutSeconds(params.nmpc_max_compute_s),
+        isCancelled: () => destroyed,
+        onTick: (elapsedS) => {
+          if (!destroyed) setPreviewStatus(`Computing preview… ${Math.floor(elapsedS)} s`, 'running');
+        },
+      });
+      if (destroyed || outcome.cancelled) return;
+      if (!outcome.ok) {
+        setPreviewStatus(outcome.message, 'error');
         return;
       }
 
-      previewPayload = payload;
+      previewPayload = outcome.result;
 
       if (!selectedPreviewRoom || !previewPayload.rooms?.[selectedPreviewRoom]) {
         selectedPreviewRoom = rooms.find((r) => previewPayload.rooms?.[r.slug])?.slug
@@ -737,6 +745,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
     } catch (err) {
       setPreviewStatus('Error: ' + (err.message || err), 'error');
     } finally {
+      previewRunning = false;
       btnPreview.disabled = false;
     }
   }

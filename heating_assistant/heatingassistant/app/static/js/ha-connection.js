@@ -151,23 +151,27 @@ export class HaConnection {
     }
   }
 
-  // Run a one-off MPC solve with proposed tuning parameters (not applied).
-  // Returns the same forecast payload shape as getForecasts, or null on failure.
-  async previewTuningForecast(tuningParams, plotForecastHours) {
-    try {
-      const msg = {
-        type: 'heating_assistant/preview_tuning_forecast',
-        ...tuningParams,
-      };
-      if (plotForecastHours != null && Number(plotForecastHours) > 0) {
-        msg.plot_forecast_hours = Number(plotForecastHours);
-      }
-      const result = await this._hass.callWS(msg);
-      return result || null;
-    } catch (e) {
-      console.warn('Failed to preview tuning forecast via WebSocket:', e);
-      return null;
+  // Start an asynchronous preview job. Returns the job body
+  // ({job_id, status}). Throws on an HTTP or network error; the error carries
+  // ``status`` and the parsed ``body`` when the server sent one.
+  async startPreviewJob(tuningParams, plotForecastHours) {
+    const msg = {
+      type: 'heating_assistant/start_preview_job',
+      ...tuningParams,
+    };
+    if (plotForecastHours != null && Number(plotForecastHours) > 0) {
+      msg.plot_forecast_hours = Number(plotForecastHours);
     }
+    return this._hass.callWS(msg);
+  }
+
+  // Poll one preview job. Returns {job_id, status, result?, error?}. Throws
+  // like startPreviewJob (404 body is {error: 'preview_job_not_found'}).
+  async getPreviewJob(jobId) {
+    return this._hass.callWS({
+      type: 'heating_assistant/get_preview_job',
+      job_id: jobId,
+    });
   }
 
   // Lightweight fetch of just the dashboard display settings (plot windows).

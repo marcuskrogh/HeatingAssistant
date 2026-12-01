@@ -101,7 +101,8 @@ const { HaConnection } = await import(`${pathToFileURL(join(WWW, 'ha-connection.
     'heating_assistant/get_dataset': { dataset: { id: 'd1' } },
     'heating_assistant/list_experiments': { experiments: [{ id: 'e1' }] },
     'heating_assistant/get_forecasts': { rooms: {} },
-    'heating_assistant/preview_tuning_forecast': { rooms: {} },
+    'heating_assistant/start_preview_job': { job_id: 'j1', status: 'running' },
+    'heating_assistant/get_preview_job': { job_id: 'j1', status: 'done', result: { rooms: {} } },
     'heating_assistant/get_ui_settings': { ui_settings: { plot_history_hours: 12 } },
     'heating_assistant/get_model_config': { rooms: [] },
     'heating_assistant/get_controller_config': { config: { horizon: 24 } },
@@ -132,11 +133,18 @@ const { HaConnection } = await import(`${pathToFileURL(join(WWW, 'ha-connection.
   await conn.getForecasts('48');
   assert(wsCalls.at(-1).plot_forecast_hours === 48, 'getForecasts must coerce a positive horizon to Number');
 
-  await conn.previewTuningForecast({ tracking_weight: 2.0 }, 24);
+  const started = await conn.startPreviewJob({ tracking_weight: 2.0 }, 24);
   const preview = wsCalls.at(-1);
-  assert(preview.type === 'heating_assistant/preview_tuning_forecast'
+  assert(preview.type === 'heating_assistant/start_preview_job'
     && preview.tracking_weight === 2.0 && preview.plot_forecast_hours === 24,
-    'previewTuningForecast must spread tuning params into the WS message');
+    'startPreviewJob must spread tuning params into the WS message');
+  assert(started.job_id === 'j1', 'startPreviewJob must return the job body');
+  await conn.startPreviewJob({}, 0);
+  assert(!('plot_forecast_hours' in wsCalls.at(-1)), 'startPreviewJob must omit a zero horizon');
+  const polled = await conn.getPreviewJob('j1');
+  assert(wsCalls.at(-1).type === 'heating_assistant/get_preview_job' && wsCalls.at(-1).job_id === 'j1',
+    'getPreviewJob must send job_id');
+  assert(polled.status === 'done', 'getPreviewJob must return the job body');
 
   const start = new Date('2026-07-12T00:00:00Z');
   await conn.getHistorySince(['sensor.a'], start);
@@ -182,7 +190,12 @@ const { HaConnection } = await import(`${pathToFileURL(join(WWW, 'ha-connection.
   assert((await failing.getUiSettings()) === null, 'getUiSettings must return null on failure');
   assert((await failing.getModelConfig()) === null, 'getModelConfig must return null on failure');
   assert(eq(await failing.getForecasts(12), {}), 'getForecasts must return {} on failure');
-  assert((await failing.previewTuningForecast({}, 12)) === null, 'previewTuningForecast must return null on failure');
+  let startRejected = false;
+  await failing.startPreviewJob({}, 12).catch(() => { startRejected = true; });
+  assert(startRejected, 'startPreviewJob must propagate the error so the page can show it');
+  let pollRejected = false;
+  await failing.getPreviewJob('j1').catch(() => { pollRejected = true; });
+  assert(pollRejected, 'getPreviewJob must propagate the error so the page can show it');
   assert(eq(await failing.getHistory(['sensor.a']), {}), 'getHistory must return {} on failure');
   assert(eq(await failing.getHistorySince(['sensor.a'], new Date()), {}), 'getHistorySince must return {} on failure');
   assert(eq(await failing.getHistoryRange(['sensor.a'], new Date(), new Date()), {}), 'getHistoryRange must return {} on failure');
