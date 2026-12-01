@@ -4,6 +4,7 @@ import sys
 import os
 import math
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -42,6 +43,13 @@ class TestSolarAngles:
         dt = datetime(2024, 6, 21, 10, 0, 0, tzinfo=timezone.utc)  # approx solar noon
         altitude, _ = solar_angles(dt, LATITUDE, LONGITUDE)
         assert altitude > 0.0
+
+    def test_copenhagen_local_noon_matches_utc(self):
+        local = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("Europe/Copenhagen"))
+        utc = datetime(2026, 11, 20, 11, 0, tzinfo=timezone.utc)
+        assert solar_angles(local, LATITUDE, LONGITUDE) == pytest.approx(
+            solar_angles(utc, LATITUDE, LONGITUDE)
+        )
 
     def test_altitude_range(self):
         dt = datetime(2024, 3, 21, 12, 0, 0, tzinfo=timezone.utc)
