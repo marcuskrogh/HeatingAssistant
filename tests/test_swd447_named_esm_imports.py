@@ -97,6 +97,6 @@ def test_dashboard_and_history_cache_bust_is_144() -> None:
     index = (static / "index.html").read_text(encoding="utf-8")
     dashboard = (static / "industrial-dashboard.js").read_text(encoding="utf-8")
     room = (STATIC_JS / "pages" / "room-detail.js").read_text(encoding="utf-8")
-    assert "industrial-dashboard.js?v=174" in index
-    assert "return '174'" in dashboard
-    assert "room-detail-history.js?v=146" in room
+    assert "industrial-dashboard.js?v=175" in index
+    assert "return '175'" in dashboard
+    assert "room-detail-history.js?v=147" in room

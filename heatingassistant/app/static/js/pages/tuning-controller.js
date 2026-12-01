@@ -3,13 +3,14 @@ import {
   forecastToDataPoints,
   forecastToEnabledPoints,
   loadChartJs,
-} from '../components/time-series-chart.js?v=158';
+} from '../components/time-series-chart.js?v=159';
 import { CHART_HEIGHT_PRIMARY, CHART_HEIGHT_SECONDARY } from '../components/chart-theme.js?v=157';
+import { formatPowerKw } from '../utils.js?v=127';
 import {
   buildTemperatureChart,
   buildPowerChart,
   buildDisturbanceChart,
-} from '../charts/mpc-preview-charts.js?v=158';
+} from '../charts/mpc-preview-charts.js?v=159';
 import {
   updateControllerTuning,
   updateEstimationParams,
@@ -380,7 +381,9 @@ function renderTuningIndex(container, rooms, connection, hass) {
     }),
     power: new TimeSeriesChart(previewChartsEl.querySelector('[data-chart="power"]'), {
       title: 'HEATING POWER & PRICE',
-      yLabel: 'kW',
+      yLabel: 'Power (kW)',
+      yTickFormat: (v) => Number(v).toFixed(1),
+      yValueFormat: formatPowerKw,
       y2: true,
       y2Label: 'Price',
       height: CHART_HEIGHT_SECONDARY,
