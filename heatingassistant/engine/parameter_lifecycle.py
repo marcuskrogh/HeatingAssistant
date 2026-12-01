@@ -480,8 +480,11 @@ def migrate_legacy_pump_base(
                 saved_rooms[room_name]["internal_gain"] = 0.0
             saved_sources = active.get("sources")
             if isinstance(saved_sources, MutableMapping):
+                source_name = str(getattr(source, "name", ""))
                 for key, params in list(saved_sources.items()):
                     if not isinstance(params, MutableMapping):
+                        continue
+                    if key != source_name and str(key).casefold() != "heat pump":
                         continue
                     saved_scale = params.get("power_scale")
                     try:
