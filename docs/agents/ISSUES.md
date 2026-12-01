@@ -4,6 +4,7 @@ Continuity mirror for Jira (`SWD`). Upsert rows on create / transition / handoff
 
 | Key | Type | Title | Status | Parent | Artifact | Next |
 |-----|------|-------|--------|--------|----------|------|
+| SWD-676 | Bug | Living-room heat pump is a scale factor, not an outdoor-dependent model | In Progress | — | docs/agents/PLAN-heat-pump-meter.md | `/implement SWD-676` — metered curve, then room input, NMPC fields, room refit. Draft PRs only. |
 | SWD-675 | Bug | Fitted heat-pump scale stays 1.0 when the live heater name differs | In Review | — | docs/agents/PLAN-heater-scale-mapping.md | `/ship SWD-675` — review only; do not merge, tag, release, or install. https://github.com/marcuskrogh/HeatingAssistant/pull/730 |
 | SWD-605 | Bug | HeatingAssistant 2026.11.8: price day latch stays inert because the bridge drops tariffs | In Review | — | docs/agents/ITERATE.md | In Review — version 2026.11.9, review only, do not merge. Relates to SWD-604 and SWD-595 |
 | SWD-604 | Bug | HeatingAssistant 2026.11.6: planner price series wrong after a price refresh; startup writes two tick rows | In Progress | SWD-595 | docs/agents/ITERATE.md | Released as 2026.11.8 (`db82aad`). Follow-up is SWD-605 |
