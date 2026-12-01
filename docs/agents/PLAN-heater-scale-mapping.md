@@ -57,7 +57,7 @@
 - Task: SWD-675
 - Sub-tasks: none (single package)
 - Branch: cursor/heater-scale-mapping-654b
-- PR: pending
+- PR: https://github.com/marcuskrogh/HeatingAssistant/pull/730
 - Classification: bug
 - Workflow: fix-fast
 
