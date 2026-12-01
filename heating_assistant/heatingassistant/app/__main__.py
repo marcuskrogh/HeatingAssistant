@@ -95,6 +95,23 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/model_config":
             self._send_json(self.runtime.model_config())
             return
+        if path.startswith("/api/forecasts/preview/jobs/"):
+            job_id = unquote(path.removeprefix("/api/forecasts/preview/jobs/"))
+            if not job_id or "/" in job_id:
+                self._send_json(
+                    {"error": "preview_job_not_found"},
+                    status=HTTPStatus.NOT_FOUND,
+                )
+                return
+            job = self.runtime.preview_job(job_id)
+            if job is None:
+                self._send_json(
+                    {"error": "preview_job_not_found"},
+                    status=HTTPStatus.NOT_FOUND,
+                )
+                return
+            self._send_json(job)
+            return
         if path == "/api/forecasts":
             query = parse_qs(parsed.query)
             self._send_json(
@@ -207,6 +224,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/ui_settings",
             "/api/services",
             "/api/forecasts/preview",
+            "/api/forecasts/preview/jobs",
         }:
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
             return
@@ -258,6 +276,12 @@ class _Handler(BaseHTTPRequestHandler):
                     self.send_error(HTTPStatus.BAD_REQUEST, "service data must be a JSON object")
                     return
                 result = asyncio.run(self.runtime.apply_service(domain, service, data))
+            elif path == "/api/forecasts/preview/jobs":
+                plot_hours = self._optional_float(payload.get("plot_forecast_hours"))
+                result = self.runtime.start_preview_job(payload, plot_hours)
+                if result.get("error") == "preview_in_progress":
+                    self._send_json(result, status=HTTPStatus.CONFLICT)
+                    return
             else:
                 # Controller Tuning preview: one-off MPC with posted draft params.
                 plot_hours = self._optional_float(payload.get("plot_forecast_hours"))
@@ -298,9 +322,9 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         """Keep the stub quiet unless the real runtime adds structured logging."""
 
-    def _send_json(self, payload: Any) -> None:
+    def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
         body = json.dumps(redact_mqtt_secrets(payload), sort_keys=True).encode("utf-8")
-        self.send_response(HTTPStatus.OK)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
