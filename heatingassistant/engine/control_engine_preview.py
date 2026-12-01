@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
+import copy
 import logging
 from typing import Any
 
@@ -98,6 +100,25 @@ def _snapshot_from_controller(
     }
 
 
+@dataclass
+class _PreparedPreview:
+    """Work captured under the control lock. The NLP runs later, outside it."""
+
+    result: dict[str, Any] | None = None
+    controller: Any = None
+    outdoor_temp: float = 0.0
+    compute_now: datetime | None = None
+    preview_dt: float = 0.0
+    preview_horizon: int = 0
+    outdoor_forecast: list[float] | None = None
+    cloud_forecast: list[float] | None = None
+    cloud_cover_now: float | None = None
+    ghi_forecast: list[float | None] | None = None
+    ghi_now: float | None = None
+    price_forecast: list[float] | None = None
+    control_trajectory: Any | None = None
+
+
 class PreviewMixin:
     """One-off Controller Tuning forecast without mutating the live plan cache."""
 
@@ -141,13 +162,39 @@ class PreviewMixin:
                 draft_c = float(comfort)
             except (TypeError, ValueError):
                 return False
-            for room in self.model.rooms.values():
-                live_c = float(
-                    getattr(room, "comfort_offset", const.DEFAULT_COMFORT_OFFSET)
-                )
-                if abs(draft_c - live_c) > 1e-9:
+            for name in self.model.rooms:
+                if abs(draft_c - self._configured_room_comfort(name)) > 1e-9:
                     return False
         return True
+
+    def _configured_room_comfort(self, name: str) -> float:
+        """Comfort the room was configured with, not the schedule's current offset.
+
+        ``stage_nmpc_inputs`` writes the active period's offset onto
+        ``room.comfort_offset`` (Night Mode can be 3 °C while the saved global
+        is 1 °C). Comparing the draft to that transient value would miss the
+        live plan and start another NLP.
+        """
+
+        rooms = self.config.get("rooms") or []
+        if isinstance(rooms, list):
+            for room in rooms:
+                if not isinstance(room, Mapping) or room.get("name") != name:
+                    continue
+                raw = room.get(const.CONF_COMFORT_OFFSET)
+                if raw is None:
+                    break
+                try:
+                    return float(raw)
+                except (TypeError, ValueError):
+                    break
+        raw = self.config.get(const.CONF_COMFORT_OFFSET)
+        if raw is not None:
+            try:
+                return float(raw)
+            except (TypeError, ValueError):
+                pass
+        return float(const.DEFAULT_COMFORT_OFFSET)
 
     def preview_tuning_forecast(
         self,
@@ -167,14 +214,47 @@ class PreviewMixin:
     ) -> dict[str, Any]:
         """Run a one-off MPC solve with proposed tuning parameters.
 
-        Does not mutate the live forecast caches used by room views. Room
-        temperatures / setpoints on the shared model are updated to the supplied
-        measurements (same as a normal compute). ``comfort_offset`` overrides are
-        applied temporarily and restored afterwards.
+        Does not mutate the live forecast cache, the live room model, or the
+        live heat sources. The NLP runs on a copy.
 
-        When the draft matches the live controller, return the live remaining
-        plan that room view already plots instead of solving a second NLP.
+        When the draft matches the live controller and a plan is already
+        cached, return that plan instead of solving a second NLP. An empty
+        prediction cache is not reusable, so the preview solves.
         """
+
+        prepared = self.prepare_tuning_preview(
+            overrides,
+            room_temps,
+            outdoor_temp,
+            setpoints,
+            outdoor_forecast=outdoor_forecast,
+            cloud_forecast=cloud_forecast,
+            cloud_cover_now=cloud_cover_now,
+            ghi_forecast=ghi_forecast,
+            ghi_now=ghi_now,
+            price_forecast=price_forecast,
+            now=now,
+            control_trajectory=control_trajectory,
+        )
+        return self.execute_tuning_preview(prepared)
+
+    def prepare_tuning_preview(
+        self,
+        overrides: Mapping[str, Any] | None,
+        room_temps: Mapping[str, float | None],
+        outdoor_temp: float,
+        setpoints: Mapping[str, float] | None = None,
+        *,
+        outdoor_forecast: list[float] | None = None,
+        cloud_forecast: list[float] | None = None,
+        cloud_cover_now: float | None = None,
+        ghi_forecast: list[float | None] | None = None,
+        ghi_now: float | None = None,
+        price_forecast: list[float] | None = None,
+        now: datetime | None = None,
+        control_trajectory: Any | None = None,
+    ) -> _PreparedPreview:
+        """Copy the plant under the caller's lock. Does not run the NLP."""
 
         ov = {
             key: value
@@ -193,49 +273,85 @@ class PreviewMixin:
             preview_horizon = timing.n_fast
         except ValueError as exc:
             _LOGGER.warning("preview_tuning_forecast: invalid NMPC timing: %s", exc)
-            return {"error": "invalid_nmpc_timing"}
+            return _PreparedPreview(result={"error": "invalid_nmpc_timing"})
 
         if self._preview_matches_live(ov, timing):
             live = self.forecast_snapshot()
             if live.get("predictions"):
-                return live
-
-        comfort_override = ov.get(const.CONF_COMFORT_OFFSET)
-        saved_comfort: dict[str, float] = {}
-        if comfort_override is not None:
-            preview_comfort = float(comfort_override)
-            for name, room in self.model.rooms.items():
-                saved_comfort[name] = float(
-                    getattr(room, "comfort_offset", const.DEFAULT_COMFORT_OFFSET)
-                )
-                room.comfort_offset = preview_comfort
+                return _PreparedPreview(result=live)
 
         try:
-            preview_ctrl = self._preview_controller(ov, timing, preview_dt, preview_horizon)
-            if preview_ctrl is None:
-                return {"error": "controller_unavailable"}
-            self._copy_live_ekf_into(preview_ctrl)
-            self._apply_measurements(room_temps, dict(setpoints or {}))
-            compute_now = now or datetime.now(timezone.utc)
-            return self._preview_snapshot(
-                preview_ctrl,
-                outdoor_temp,
-                compute_now,
-                preview_dt,
-                preview_horizon,
-                outdoor_forecast=outdoor_forecast,
-                cloud_forecast=cloud_forecast,
-                cloud_cover_now=cloud_cover_now,
-                ghi_forecast=ghi_forecast,
-                ghi_now=ghi_now,
-                price_forecast=price_forecast,
-                control_trajectory=control_trajectory,
-            )
-        finally:
-            for name, value in saved_comfort.items():
-                room = self.model.rooms.get(name)
-                if room is not None:
-                    room.comfort_offset = value
+            model = copy.deepcopy(self.model)
+            sources = copy.deepcopy(self.heat_sources)
+        except Exception as exc:
+            _LOGGER.warning("preview_tuning_forecast: could not copy plant: %s", exc)
+            return _PreparedPreview(result={"error": "controller_unavailable"})
+
+        comfort_override = ov.get(const.CONF_COMFORT_OFFSET)
+        if comfort_override is not None:
+            preview_comfort = float(comfort_override)
+            for room in model.rooms.values():
+                room.comfort_offset = preview_comfort
+        self._stamp_preview_model(model, room_temps, dict(setpoints or {}))
+
+        preview_ctrl = self._preview_controller(
+            ov,
+            timing,
+            preview_dt,
+            preview_horizon,
+            model=model,
+            heat_sources=sources,
+        )
+        if preview_ctrl is None:
+            return _PreparedPreview(result={"error": "controller_unavailable"})
+        self._copy_live_ekf_into(preview_ctrl)
+        return _PreparedPreview(
+            controller=preview_ctrl,
+            outdoor_temp=float(outdoor_temp),
+            compute_now=now or datetime.now(timezone.utc),
+            preview_dt=float(preview_dt),
+            preview_horizon=int(preview_horizon),
+            outdoor_forecast=outdoor_forecast,
+            cloud_forecast=cloud_forecast,
+            cloud_cover_now=cloud_cover_now,
+            ghi_forecast=ghi_forecast,
+            ghi_now=ghi_now,
+            price_forecast=price_forecast,
+            control_trajectory=control_trajectory,
+        )
+
+    def execute_tuning_preview(self, prepared: _PreparedPreview) -> dict[str, Any]:
+        """Run the NLP, or return a result already decided under the lock."""
+
+        if prepared.result is not None:
+            return prepared.result
+        compute_now = prepared.compute_now or datetime.now(timezone.utc)
+        return self._preview_snapshot(
+            prepared.controller,
+            prepared.outdoor_temp,
+            compute_now,
+            prepared.preview_dt,
+            prepared.preview_horizon,
+            outdoor_forecast=prepared.outdoor_forecast,
+            cloud_forecast=prepared.cloud_forecast,
+            cloud_cover_now=prepared.cloud_cover_now,
+            ghi_forecast=prepared.ghi_forecast,
+            ghi_now=prepared.ghi_now,
+            price_forecast=prepared.price_forecast,
+            control_trajectory=prepared.control_trajectory,
+        )
+
+    def _stamp_preview_model(
+        self,
+        model: Any,
+        room_temps: Mapping[str, float | None],
+        setpoints: Mapping[str, float],
+    ) -> None:
+        for name, room in model.rooms.items():
+            temp = room_temps.get(name)
+            if temp is not None:
+                room.temperature = float(temp)
+            room.setpoint = float(setpoints.get(name, room.setpoint))
 
     def _preview_controller(
         self,
@@ -243,6 +359,9 @@ class PreviewMixin:
         timing: Any,
         preview_dt: float,
         preview_horizon: int,
+        *,
+        model: Any | None = None,
+        heat_sources: Any | None = None,
     ) -> Any:
         try:
             return self._build_controller_from_config(
@@ -250,6 +369,8 @@ class PreviewMixin:
                 timing=timing,
                 horizon=preview_horizon,
                 dt=preview_dt,
+                model=model,
+                heat_sources=heat_sources,
             )
         except Exception as exc:
             _LOGGER.warning(

@@ -46,10 +46,19 @@ class BuildMixin:
         horizon: int | None = None,
         dt: float | None = None,
         timing: Any | None = None,
+        model: Any | None = None,
+        heat_sources: Any | None = None,
     ) -> Any:
-        """Construct an MPC controller from a config mapping (may raise)."""
+        """Construct an MPC controller from a config mapping (may raise).
 
-        if not self.heat_sources or not self.model.rooms:
+        ``model`` and ``heat_sources`` default to the live plant. A Tuning
+        preview passes copies so the NLP can run without touching live rooms
+        or actuator state.
+        """
+
+        plant = self.model if model is None else model
+        sources = self.heat_sources if heat_sources is None else heat_sources
+        if not sources or not getattr(plant, "rooms", None):
             return None
 
         from .controller.factory import (  # noqa: PLC0415
@@ -69,8 +78,8 @@ class BuildMixin:
         preview_dt = float(timing.dt_s)
         preview_horizon = int(timing.n_fast)
         build_config = ControllerBuildConfig(
-            model=self.model,
-            heat_sources=self.heat_sources,
+            model=plant,
+            heat_sources=sources,
             horizon=preview_horizon,
             dt=preview_dt,
             measurement_dt=float(config.get("measurement_dt", preview_dt)),
