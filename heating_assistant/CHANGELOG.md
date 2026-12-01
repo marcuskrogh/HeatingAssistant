@@ -4,6 +4,12 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.0
+
+- A fitted heater scale is now matched to the right heater by its entity, or by its room and heat-source type, instead of only by its saved name. The Living Room heater gets its fitted scale (0.15) again; since the Office and Erik's room heaters were added it had silently used 1.0 (SWD-675, PR #730). A scale that matches no heater logs a warning and is not used.
+- The Tuning preview no longer holds the live control lock while it solves. If the live controller is busy, the preview says so at once instead of hanging, and it never changes the live room state (PR #727).
+- The Tuning preview runs as a background job. The button shows a running timer and the real failure reason when a preview fails (PRs #728 and #731).
+
 # 2026.11.14
 
 - Reconstruction on the Parameter Estimation page now replays a loaded dataset over its saved window instead of only the last 6 hours (PR #725).
