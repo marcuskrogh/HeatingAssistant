@@ -71,21 +71,25 @@ def test_logged_tick_is_the_unscaled_heat_pump_curve():
 
 
 def test_packaged_fit_migrates_living_room_pump_off_the_scale(caplog):
-    """The packaged 1550 W + 0.15 scale becomes the metered curve.
+    """The November 1550 W + 0.15 scale becomes the metered curve.
 
     The scale still has to find the renamed living-room pump when Office
     and Erik's room exist. Once it does, that pair is the legacy pump base,
     so the watts come from the meter fit and the scale is not applied.
+    The December snapshot no longer carries that pair; this uses the
+    November entry kept in history.
     """
+
+    import copy
 
     from heatingassistant.engine.heat_sources.metered_curve import (
         living_room_metered_curve,
     )
 
     model, living, office, erik = _house()
-    snapshot = living_room_snapshot()["estimated_params"]
+    legacy = copy.deepcopy(living_room_snapshot()["estimated_params"]["history"][0])
     with caplog.at_level(logging.WARNING, logger="heatingassistant.engine.parameter_lifecycle"):
-        restore_estimated_parameters(model, [living, office, erik], snapshot)
+        restore_estimated_parameters(model, [living, office, erik], {"active": legacy})
 
     curve = living_room_metered_curve()
     assert living.metered_curve is not None
@@ -95,10 +99,13 @@ def test_packaged_fit_migrates_living_room_pump_off_the_scale(caplog):
     )
     assert model.rooms["Living Room"].internal_gain == pytest.approx(0.0)
     assert "Migrated heat pump" in caplog.text
+    assert legacy["rooms"]["Living Room"]["internal_gain"] == pytest.approx(0.0)
+    assert legacy["sources"]["Heat pump"]["power_scale"] == pytest.approx(1.0)
+    assert "metered_curve" in legacy["sources"]["Heat pump"]
     assert office.metered_curve is None
     assert office.power_scale == pytest.approx(1.0)
     assert erik.power_scale == pytest.approx(1.0)
-    assert model.rooms["Living Room"].thermal_mass == pytest.approx(13293529.957768452)
+    assert model.rooms["Living Room"].thermal_mass == pytest.approx(13293529.957768452, rel=1e-6)
     held = living.thermal_power(_U, _T_OUT)
     living.power_scale = 0.5
     assert living.thermal_power(_U, _T_OUT) == pytest.approx(held)

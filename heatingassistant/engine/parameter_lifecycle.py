@@ -421,12 +421,16 @@ def restore_estimated_parameters(
     if isinstance(connections, Mapping):
         apply_inter_room_resistances(model, connections)
 
-    migrate_legacy_pump_base(model, heat_sources)
+    migrate_legacy_pump_base(model, heat_sources, active)
     _rebuild_model(model)
     return active
 
 
-def migrate_legacy_pump_base(model: Any, heat_sources: Sequence[Any]) -> None:
+def migrate_legacy_pump_base(
+    model: Any,
+    heat_sources: Sequence[Any],
+    active: Optional[MutableMapping[str, Any]] = None,
+) -> None:
     """Drop the living-room pump base that was stored as internal gain.
 
     The November fit put the pump's minimum output in ``internal_gain``
@@ -438,14 +442,13 @@ def migrate_legacy_pump_base(model: Any, heat_sources: Sequence[Any]) -> None:
     from .heat_sources.metered_curve import (
         LEGACY_PUMP_BASE_INTERNAL_GAIN_W,
         LEGACY_PUMP_POWER_SCALE,
+        curve_to_mapping,
         living_room_metered_curve,
     )
 
     rooms = getattr(model, "rooms", {}) or {}
     for source in heat_sources:
         if type(source).__name__ != "HeatPump":
-            continue
-        if getattr(source, "metered_curve", None) is not None:
             continue
         room = rooms.get(getattr(source, "room", None))
         if room is None:
@@ -455,13 +458,40 @@ def migrate_legacy_pump_base(model: Any, heat_sources: Sequence[Any]) -> None:
             scale = float(getattr(source, "power_scale", 1.0))
         except (TypeError, ValueError):
             continue
-        if abs(gain - LEGACY_PUMP_BASE_INTERNAL_GAIN_W) > 1.0:
+        legacy = (
+            abs(gain - LEGACY_PUMP_BASE_INTERNAL_GAIN_W) <= 1.0
+            and abs(scale - LEGACY_PUMP_POWER_SCALE) <= 1e-6
+        )
+        if getattr(source, "metered_curve", None) is not None and not legacy:
             continue
-        if abs(scale - LEGACY_PUMP_POWER_SCALE) > 1e-6:
+        if not legacy and getattr(source, "metered_curve", None) is None:
             continue
-        source.set_metered_curve(living_room_metered_curve())
+        curve = living_room_metered_curve()
+        if getattr(source, "metered_curve", None) is None:
+            source.set_metered_curve(curve)
+        if not legacy:
+            continue
         source.power_scale = 1.0
         room.internal_gain = 0.0
+        if isinstance(active, MutableMapping):
+            room_name = str(getattr(source, "room", ""))
+            saved_rooms = active.get("rooms")
+            if isinstance(saved_rooms, MutableMapping) and isinstance(saved_rooms.get(room_name), MutableMapping):
+                saved_rooms[room_name]["internal_gain"] = 0.0
+            saved_sources = active.get("sources")
+            if isinstance(saved_sources, MutableMapping):
+                for key, params in list(saved_sources.items()):
+                    if not isinstance(params, MutableMapping):
+                        continue
+                    saved_scale = params.get("power_scale")
+                    try:
+                        saved_scale_f = float(saved_scale)
+                    except (TypeError, ValueError):
+                        continue
+                    if abs(saved_scale_f - LEGACY_PUMP_POWER_SCALE) > 1e-6:
+                        continue
+                    params["power_scale"] = 1.0
+                    params["metered_curve"] = curve_to_mapping(curve)
         _LOGGER.warning(
             "Migrated heat pump %r in %r: removed power_scale %.2f and "
             "internal_gain %.0f W (the pump minimum was stored on the room). "
@@ -500,6 +530,9 @@ def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, Any]:
                 value = params.get(field)
                 if value:
                     entry[field] = str(value)
+            curve = params.get("metered_curve")
+            if isinstance(curve, Mapping):
+                entry["metered_curve"] = dict(curve)
             scales[str(name)] = entry
         else:
             scales[str(name)] = scale
@@ -516,6 +549,8 @@ class _ScaleEntry:
         self.room = str(meta.get("room") or "")
         self.kind = str(meta.get("kind") or "")
         self.heater_entity = str(meta.get("heater_entity") or "")
+        curve = meta.get("metered_curve")
+        self.metered_curve = dict(curve) if isinstance(curve, Mapping) else None
 
 
 def _scale_entries(heater_scales: Mapping[str, Any]) -> List[_ScaleEntry]:
@@ -534,7 +569,7 @@ def _bind_heater_scales(
     heat_sources: Sequence[Any],
     heater_scales: Mapping[str, Any],
     fitted_rooms: Optional[set[str]] = None,
-) -> tuple[Dict[int, float], List[str]]:
+) -> tuple[Dict[int, Any], List[str]]:
     """Match fitted scales to live sources without using the display name alone.
 
     Order: exact name, heater entity, unique room+kind, then the packaged
@@ -551,7 +586,7 @@ def _bind_heater_scales(
     def take(source_index: int, entry_index: int) -> None:
         taken_source.add(source_index)
         taken_entry.add(entry_index)
-        bound[source_index] = entries[entry_index].scale
+        bound[source_index] = entries[entry_index]
 
     for source_index, source in enumerate(sources):
         name = str(getattr(source, "name", ""))
@@ -651,16 +686,22 @@ def _apply_scales_to_sources(
     )
     applied: Dict[str, float] = {}
     sources = list(heat_sources)
-    for index, scale in bound.items():
+    for index, entry in bound.items():
         source = sources[index]
+        if entry.metered_curve and getattr(source, "metered_curve", None) is None:
+            from .heat_sources.metered_curve import curve_from_mapping
+
+            setter = getattr(source, "set_metered_curve", None)
+            if callable(setter):
+                setter(curve_from_mapping(entry.metered_curve))
         if getattr(source, "ignores_power_scale", False):
             _LOGGER.info(
                 "Heat pump %r keeps the metered curve; stored power_scale %.4f is not applied",
                 getattr(source, "name", ""),
-                float(scale),
+                float(entry.scale),
             )
             continue
-        source.power_scale = float(scale)
+        source.power_scale = float(entry.scale)
         applied[str(getattr(source, "name", ""))] = float(source.power_scale)
     for key in unmapped:
         _LOGGER.warning(

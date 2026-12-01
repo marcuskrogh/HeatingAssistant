@@ -8,6 +8,7 @@ must be the exact calendar version on its own line.
 
 - The living-room heat pump uses a meter fit of heating power, electrical power, and COP against the command and outdoor temperature. The old 1550 W internal gain and power_scale 0.15 are removed on upgrade so that heat is not counted twice (SWD-676).
 - Forecast steps include delivered heat, the outdoor-dependent heating and cooling limits, electrical power, and COP. `heating_power` and `heating_capacity` stay; `heating_capacity` follows the heating limit at that step.
+- The living-room room model is re-identified on the meter heat (8–24 Nov train). Internal gain is the non-heater residual, about 624 W, and the solar factor is 0.
 
 # 2026.12.0
 
