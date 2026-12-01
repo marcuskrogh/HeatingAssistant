@@ -70,12 +70,24 @@ def _rebuild_model(model: Any) -> None:
         notify()
 
 
-def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, float]]:
-    return {
-        str(source.name): {"power_scale": float(getattr(source, "power_scale", 1.0))}
-        for source in heat_sources
-        if getattr(source, "name", None) is not None
-    }
+def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
+    """Persist scales with the room and kind so a later rename still matches."""
+
+    snapshot: Dict[str, Dict[str, Any]] = {}
+    for source in heat_sources:
+        name = getattr(source, "name", None)
+        if name is None:
+            continue
+        entry: Dict[str, Any] = {
+            "power_scale": float(getattr(source, "power_scale", 1.0)),
+            "room": str(getattr(source, "room", "") or ""),
+            "kind": type(source).__name__,
+        }
+        entity = getattr(source, "heater_entity", None)
+        if entity:
+            entry["heater_entity"] = str(entity)
+        snapshot[str(name)] = entry
+    return snapshot
 
 
 def _connection_snapshot(model: Any) -> Dict[str, float]:
@@ -397,7 +409,13 @@ def restore_estimated_parameters(
 
     sources = active.get("sources") or snapshot.get("sources") or {}
     if isinstance(sources, Mapping):
-        apply_heater_scales(heat_sources, None, _scales_from_source_snapshot(sources))
+        fitted_rooms = {str(name) for name in dict(active.get("rooms") or {})}
+        apply_heater_scales(
+            heat_sources,
+            None,
+            _scales_from_source_snapshot(sources),
+            fitted_rooms=fitted_rooms,
+        )
 
     connections = active.get("connections") or snapshot.get("connections") or {}
     if isinstance(connections, Mapping):
@@ -407,10 +425,14 @@ def restore_estimated_parameters(
     return active
 
 
-def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, float]:
-    """Read power scales. A source entry with no scale must not become 1."""
+def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, Any]:
+    """Read power scales. A source entry with no scale must not become 1.
 
-    scales: Dict[str, float] = {}
+    Room, kind, and heater entity stay on the entry so a renamed source can
+    still be matched. A bare number is kept as a bare number.
+    """
+
+    scales: Dict[str, Any] = {}
     for name, params in sources.items():
         if isinstance(params, Mapping):
             if "power_scale" not in params:
@@ -419,44 +441,209 @@ def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, float]
         else:
             raw = params
         try:
-            scales[str(name)] = float(raw)
+            scale = float(raw)
         except (TypeError, ValueError):
             continue
+        if isinstance(params, Mapping):
+            entry: Dict[str, Any] = {"power_scale": scale}
+            for field in ("room", "kind", "heater_entity"):
+                value = params.get(field)
+                if value:
+                    entry[field] = str(value)
+            scales[str(name)] = entry
+        else:
+            scales[str(name)] = scale
     return scales
+
+
+class _ScaleEntry:
+    """One fitted scale plus the identity fields stored beside it."""
+
+    def __init__(self, key: str, scale: float, raw: Any) -> None:
+        meta = raw if isinstance(raw, Mapping) else {}
+        self.key = key
+        self.scale = scale
+        self.room = str(meta.get("room") or "")
+        self.kind = str(meta.get("kind") or "")
+        self.heater_entity = str(meta.get("heater_entity") or "")
+
+
+def _scale_entries(heater_scales: Mapping[str, Any]) -> List[_ScaleEntry]:
+    entries: List[_ScaleEntry] = []
+    for key, raw in heater_scales.items():
+        value = raw.get("power_scale") if isinstance(raw, Mapping) else raw
+        try:
+            scale = float(value)
+        except (TypeError, ValueError):
+            continue
+        entries.append(_ScaleEntry(str(key), scale, raw))
+    return entries
+
+
+def _bind_heater_scales(
+    heat_sources: Sequence[Any],
+    heater_scales: Mapping[str, Any],
+    fitted_rooms: Optional[set[str]] = None,
+) -> tuple[Dict[int, float], List[str]]:
+    """Match fitted scales to live sources without using the display name alone.
+
+    Order: exact name, heater entity, unique room+kind, then the packaged
+    ``Heat pump`` key onto that fit's heat pump. One source and one scale
+    still pair when the names differ, which is the pre-multi-room fallback.
+    """
+
+    entries = _scale_entries(heater_scales)
+    sources = list(heat_sources)
+    taken_source: set[int] = set()
+    taken_entry: set[int] = set()
+    bound: Dict[int, float] = {}
+
+    def take(source_index: int, entry_index: int) -> None:
+        taken_source.add(source_index)
+        taken_entry.add(entry_index)
+        bound[source_index] = entries[entry_index].scale
+
+    for source_index, source in enumerate(sources):
+        name = str(getattr(source, "name", ""))
+        for entry_index, entry in enumerate(entries):
+            if entry_index in taken_entry:
+                continue
+            if entry.key == name:
+                take(source_index, entry_index)
+                break
+
+    for source_index, source in enumerate(sources):
+        if source_index in taken_source:
+            continue
+        entity = str(getattr(source, "heater_entity", "") or "")
+        if not entity:
+            continue
+        for entry_index, entry in enumerate(entries):
+            if entry_index in taken_entry:
+                continue
+            if entry.heater_entity == entity or entry.key == f"entity:{entity}":
+                take(source_index, entry_index)
+                break
+
+    for entry_index, entry in enumerate(entries):
+        if entry_index in taken_entry:
+            continue
+        room = entry.room
+        kind = entry.kind
+        if not room or not kind:
+            if "|" not in entry.key:
+                continue
+            room, _, kind = entry.key.partition("|")
+        matches = [
+            source_index
+            for source_index, source in enumerate(sources)
+            if source_index not in taken_source
+            and str(getattr(source, "room", "") or "") == room
+            and type(source).__name__ == kind
+        ]
+        if len(matches) == 1:
+            take(matches[0], entry_index)
+
+    for entry_index, entry in enumerate(entries):
+        if entry_index in taken_entry or entry.key.casefold() != "heat pump":
+            continue
+        heat_pumps = [
+            source_index
+            for source_index, source in enumerate(sources)
+            if source_index not in taken_source and type(source).__name__ == "HeatPump"
+        ]
+        if entry.room:
+            candidates = [
+                source_index
+                for source_index in heat_pumps
+                if str(getattr(sources[source_index], "room", "") or "") == entry.room
+            ]
+        elif fitted_rooms:
+            candidates = [
+                source_index
+                for source_index in heat_pumps
+                if str(getattr(sources[source_index], "room", "") or "") in fitted_rooms
+            ]
+        else:
+            candidates = heat_pumps
+        if len(candidates) > 1:
+            living = [
+                source_index
+                for source_index in candidates
+                if str(getattr(sources[source_index], "room", "") or "") == "Living Room"
+            ]
+            candidates = living if len(living) == 1 else []
+        if len(candidates) == 1:
+            take(candidates[0], entry_index)
+
+    if (
+        not bound
+        and len(sources) == 1
+        and len(entries) == 1
+        and 0 not in taken_entry
+    ):
+        take(0, 0)
+
+    unmapped = [entries[index].key for index in range(len(entries)) if index not in taken_entry]
+    return bound, unmapped
+
+
+def _apply_scales_to_sources(
+    heat_sources: Sequence[Any],
+    heater_scales: Mapping[str, Any],
+    *,
+    fitted_rooms: Optional[set[str]] = None,
+) -> Dict[str, float]:
+    """Assign mapped scales. Unmapped fitted keys are logged and left unused."""
+
+    bound, unmapped = _bind_heater_scales(
+        heat_sources, heater_scales, fitted_rooms=fitted_rooms
+    )
+    applied: Dict[str, float] = {}
+    sources = list(heat_sources)
+    for index, scale in bound.items():
+        source = sources[index]
+        source.power_scale = float(scale)
+        applied[str(getattr(source, "name", ""))] = float(source.power_scale)
+    for key in unmapped:
+        _LOGGER.warning(
+            "Fitted heater scale %r could not be mapped to a live heat source; "
+            "leaving that source's power_scale unchanged",
+            key,
+        )
+    return applied
 
 
 def apply_heater_scales(
     heat_sources: Sequence[Any],
     options: Optional[MutableMapping[str, Any]],
-    heater_scales: Mapping[str, float],
+    heater_scales: Mapping[str, Any],
     *,
     model: Any | None = None,
+    fitted_rooms: Optional[set[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Apply heater power scales and optionally persist a source snapshot."""
+    """Apply heater power scales and optionally persist a source snapshot.
+
+    Scales match a live source by name, heater entity, or unique room and
+    kind. The packaged name ``Heat pump`` maps to that fit's heat-pump
+    source. A fitted scale that matches nothing logs a warning and does not
+    change a live source.
+    """
 
     if not heater_scales:
         return None
-    applied: Dict[str, float] = {}
-    for source in heat_sources:
-        name = str(getattr(source, "name", ""))
-        if name in heater_scales:
-            source.power_scale = float(heater_scales[name])
-            applied[name] = float(source.power_scale)
-    # One saved scale and one heat source is the same pump when the fitted
-    # name and the configured name differ. Leaving the scale at 1 makes the
-    # plan and the log show rated watts.
-    if not applied and len(list(heat_sources)) == 1 and len(heater_scales) == 1:
-        source = next(iter(heat_sources))
-        source.power_scale = float(next(iter(heater_scales.values())))
-        applied[str(getattr(source, "name", ""))] = float(source.power_scale)
+    applied = _apply_scales_to_sources(
+        heat_sources, heater_scales, fitted_rooms=fitted_rooms
+    )
     if not applied or options is None:
         return None
     existing = estimated_params_snapshot(options) or {}
-    active = _active_from_snapshot(existing)
+    active = dict(_active_from_snapshot(existing))
     snapshot = dict(existing)
-    if active:
-        snapshot["active"] = active
     snapshot["sources"] = _source_snapshot(heat_sources)
+    if active:
+        active["sources"] = snapshot["sources"]
+        snapshot["active"] = active
     if model is not None:
         snapshot["rooms"] = _snapshot_rooms(model, active.get("rooms", {}), set(), _now_iso(), "manual")
         snapshot["connections"] = _connection_snapshot(model)
@@ -555,10 +742,7 @@ def store_identified_parameters(
     if ua_open is not None:
         room.ua_open = max(0.0, float(ua_open))
     if heater_scales:
-        for src in heat_sources:
-            name = str(getattr(src, "name", ""))
-            if name in heater_scales:
-                src.power_scale = float(heater_scales[name])
+        _apply_scales_to_sources(heat_sources, heater_scales)
 
     _rebuild_model(model)
     prev_rooms = old_active.get("rooms", {}) or existing.get("rooms", {})
@@ -647,10 +831,7 @@ def apply_estimated_parameters(
                 room.r_aw_fraction = float(splits["r_aw_fraction"])
 
     if estimated_heater_scales:
-        for source in heat_sources:
-            name = str(getattr(source, "name", ""))
-            if name in estimated_heater_scales:
-                source.power_scale = float(estimated_heater_scales[name])
+        _apply_scales_to_sources(heat_sources, estimated_heater_scales)
 
     if estimated_inter_room_r:
         apply_inter_room_resistances(model, estimated_inter_room_r)
