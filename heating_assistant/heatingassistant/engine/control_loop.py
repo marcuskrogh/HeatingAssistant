@@ -79,6 +79,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
         self._last_predictions: list[dict[str, float]] = []
         self._last_linearised_predictions: list[dict[str, float]] = []
         self._last_heating_schedule: list[dict[str, float]] = []
+        self._last_power_trace: list[dict[str, dict[str, float | None]]] = []
         self._last_outdoor_forecast: list[float] = []
         self._last_solar_forecast: list[dict[str, float]] = []
         self._last_price_forecast: list[float] = []
@@ -334,6 +335,10 @@ class ControlEngine(BuildMixin, PreviewMixin):
                     dict(item) for item in self._last_linearised_predictions
                 ],
                 "heating_schedule": [dict(item) for item in self._last_heating_schedule],
+                "power_trace": [
+                    {room: dict(fields) for room, fields in step.items()}
+                    for step in self._last_power_trace
+                ],
                 "outdoor_forecast": list(self._last_outdoor_forecast),
                 "solar_forecast": [dict(item) for item in self._last_solar_forecast],
                 "price_forecast": list(self._last_price_forecast),
@@ -558,6 +563,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
             self._last_predictions = snap["predictions"]
             self._last_linearised_predictions = snap["linearised_predictions"]
             self._last_heating_schedule = snap["heating_schedule"]
+            self._last_power_trace = snap.get("power_trace") or []
             self._last_outdoor_forecast = snap["outdoor_forecast"]
             self._last_solar_forecast = snap["solar_forecast"]
             self._last_price_forecast = snap["price_forecast"]
@@ -571,6 +577,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
             self._last_predictions = []
             self._last_linearised_predictions = []
             self._last_heating_schedule = []
+            self._last_power_trace = []
             self._last_outdoor_forecast = []
             self._last_solar_forecast = []
             self._last_price_forecast = []

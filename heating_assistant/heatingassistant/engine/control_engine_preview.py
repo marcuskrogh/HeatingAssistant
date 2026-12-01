@@ -84,6 +84,10 @@ def _snapshot_from_controller(
         "heating_schedule": [
             dict(item) for item in list(getattr(controller, "heating_schedule", []) or [])
         ],
+        "power_trace": [
+            {room: dict(fields) for room, fields in dict(step).items()}
+            for step in list(getattr(controller, "power_trace", []) or [])
+        ],
         "outdoor_forecast": [
             float(value) for value in list(getattr(controller, "outdoor_forecast", []) or [])
         ],

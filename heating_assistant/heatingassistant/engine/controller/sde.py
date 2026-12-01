@@ -1194,6 +1194,64 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                 powers[src.room] += src.thermal_power(u_j, outdoor_temp)
         return powers
 
+    def room_power_trace(
+        self,
+        u_vec: np.ndarray,
+        outdoor_temp: float,
+    ) -> Dict[str, Dict[str, Optional[float]]]:
+        """Per-room heat, limits, electrical power, and COP at one outdoor sample.
+
+        The decision variable stays an activation. The heating limit is the
+        model at full heating command and this outdoor temperature; the
+        cooling limit is the model at full cooling command, as a positive
+        magnitude, or zero when the source cannot cool. Delivered power is
+        signed (positive heats). COP is omitted when the unit draws no power.
+        """
+
+        blank: Dict[str, Dict[str, float]] = {
+            name: {"q": 0.0, "qh": 0.0, "qc": 0.0, "p": 0.0}
+            for name in self._room_list
+        }
+        for j, src in enumerate(self._sources):
+            u_j = float(u_vec[j])
+            if getattr(src, "can_cool", False):
+                delivered = float(src.smooth_thermal_power(u_j, outdoor_temp, self._k_sigmoid))
+                cooling_limit = abs(float(src.cooling_power(outdoor_temp)))
+            else:
+                delivered = float(src.thermal_power(u_j, outdoor_temp))
+                cooling_limit = 0.0
+            heating_limit = float(src.rated_heating_capacity(outdoor_temp))
+            curve = getattr(src, "metered_curve", None)
+            if curve is not None:
+                electrical = float(curve.electrical_power(u_j, outdoor_temp))
+            else:
+                cop_fn = getattr(src, "cop", None)
+                cop_now = float(cop_fn(outdoor_temp)) if callable(cop_fn) else 1.0
+                if cop_now <= 0.0:
+                    cop_now = 1.0
+                electrical = abs(delivered) / cop_now
+            bucket = blank[src.room]
+            bucket["q"] += delivered
+            bucket["qh"] += heating_limit
+            bucket["qc"] += cooling_limit
+            bucket["p"] += electrical
+        traced: Dict[str, Dict[str, Optional[float]]] = {}
+        for name, bucket in blank.items():
+            electrical = bucket["p"]
+            cop: Optional[float]
+            if electrical > 1.0:
+                cop = round(abs(bucket["q"]) / electrical, 3)
+            else:
+                cop = None
+            traced[name] = {
+                "delivered_thermal_power_W": round(bucket["q"], 1),
+                "max_heating_power_W": round(bucket["qh"], 1),
+                "max_cooling_power_W": round(bucket["qc"], 1),
+                "electrical_power_W": round(electrical, 1),
+                "cop": cop,
+            }
+        return traced
+
     def compute_u_eq(
         self,
         x: np.ndarray,
