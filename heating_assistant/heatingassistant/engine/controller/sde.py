@@ -464,9 +464,18 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
         """Commanded or filtered fraction for source ``j``."""
         k_filter = self._filter_idx_for_source[j]
         if k_filter >= 0:
-            scale = heater_scales[j] if heater_scales is not None else 1.0
+            scale = self._command_scale(j, heater_scales)
             return scale * x[nx_phys + k_filter]
         return float(u_scaled[j])
+
+    def _command_scale(self, j: int, heater_scales) -> float:
+        """Heater scale applied to source ``j``. Metered pumps stay at 1."""
+
+        if getattr(self._sources[j], "ignores_power_scale", False):
+            return 1.0
+        if heater_scales is None:
+            return 1.0
+        return float(heater_scales[j])
 
     def _accumulate_source_heat(
         self,
@@ -531,7 +540,12 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             d_augmented = d.copy()
             d_augmented[1 + n: 1 + 2 * n] += q_int
             heater_scales = self._get_heater_scales(theta)
-            u_scaled = u if heater_scales is None else heater_scales * u
+            if heater_scales is None:
+                u_scaled = u
+            else:
+                u_scaled = np.array(u, dtype=float, copy=True)
+                for j in range(u_scaled.shape[0]):
+                    u_scaled[j] *= self._command_scale(j, heater_scales)
         else:
             heater_scales = None
             u_scaled = u
@@ -735,7 +749,7 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             for k, j in enumerate(self._filtered_source_indices):
                 src = self._sources[j]
                 phi_j = x[nx_phys + k]
-                scale_j = heater_scale_factors[j] if heater_scale_factors is not None else 1.0
+                scale_j = self._command_scale(j, heater_scale_factors)
                 eff_plus = scale_j * (phi_j + eps)
                 eff_minus = scale_j * (phi_j - eps)
                 if self._src_can_cool[j]:
@@ -870,7 +884,7 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                 # Filtered source: dφ_k/dt = (u_j − φ_k)/τ_k  →  ∂/∂u_j = 1/τ_k
                 J[nx_phys + k_filter, j] = self._inv_emitter_taus[k_filter]
             else:
-                scale = heater_scale_factors[j] if heater_scale_factors is not None else 1.0
+                scale = self._command_scale(j, heater_scale_factors)
                 J[self._src_room_idx[j], j] = self._unfiltered_dfdu(
                     src, j, u[j] * scale, scale, outdoor_temp
                 )
@@ -879,6 +893,12 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
     def _unfiltered_dfdu(self, src, j: int, eff_u: float, scale: float, outdoor_temp: float) -> float:
         """∂f_air/∂u for an unfiltered source at the current effective fraction."""
         i_cap = self._C_cap[self._src_room_idx[j]]
+        if getattr(src, "ignores_power_scale", False):
+            # Affine metered curve: the local slope is not Q(u=1).
+            eps = 1e-3
+            high = src.smooth_thermal_power(eff_u + eps, outdoor_temp)
+            low = src.smooth_thermal_power(eff_u - eps, outdoor_temp)
+            return (high - low) / (2.0 * eps) / i_cap
         if not self._src_can_cool[j]:
             return src.thermal_power(1.0, outdoor_temp) * scale / i_cap
         q_heat = src.thermal_power(1.0, outdoor_temp)
@@ -1219,10 +1239,23 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
         for j, src in enumerate(self._sources):
             i = self._src_room_idx[j]
 
-            scale = heater_scales[j] if heater_scales is not None else 1.0
+            scale = self._command_scale(j, heater_scales)
             # Required power [W] to neutralise the net heat loss in this room.
             # drift_zero[i] < 0 means the room is losing heat → q_req > 0.
             q_req = -drift_zero[i] * self._C_cap[i]
+
+            if getattr(src, "ignores_power_scale", False):
+                q0 = src.thermal_power(0.0, outdoor_temp)
+                q1 = src.thermal_power(1.0, outdoor_temp)
+                slope = q1 - q0
+                if q_req >= 0.0 and slope > 1.0:
+                    u_eq[j] = min(1.0, q_req / slope)
+                elif q_req < 0.0 and src.can_cool:
+                    q_cool = abs(src.cooling_power(outdoor_temp))
+                    u_eq[j] = max(-1.0, q_req / q_cool) if q_cool > 1.0 else 0.0
+                else:
+                    u_eq[j] = 0.0
+                continue
 
             if self._src_can_cool[j]:
                 q_heat = src.thermal_power(1.0, outdoor_temp)

@@ -718,9 +718,16 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
         }
         try:
             if source_type == const.SOURCE_TYPE_HEAT_PUMP:
+                metered_raw = source_cfg.get("metered_curve")
+                metered_curve = None
+                if isinstance(metered_raw, Mapping):
+                    from .heat_sources.metered_curve import curve_from_mapping
+
+                    metered_curve = curve_from_mapping(metered_raw)
                 sources.append(
                     HeatPump(
                         **common,
+                        metered_curve=metered_curve,
                         cop_rated=_as_float(source_cfg.get("cop_rated"), const.DEFAULT_COP_RATED),
                         cop_temp_ref=_as_float(
                             source_cfg.get("cop_temp_ref"), const.DEFAULT_COP_TEMP_REF
