@@ -47,6 +47,7 @@ def build_app_forecast_payload(
     predictions = list(snapshot.get("predictions") or [])
     linearised = list(snapshot.get("linearised_predictions") or [])
     heating_schedule = list(snapshot.get("heating_schedule") or [])
+    power_trace = list(snapshot.get("power_trace") or [])
     outdoor_forecast = list(snapshot.get("outdoor_forecast") or [])
     solar_forecast = list(snapshot.get("solar_forecast") or [])
     filtered_temps = snapshot.get("filtered_temperatures") or {}
@@ -104,6 +105,7 @@ def build_app_forecast_payload(
                 "temperature": round(bridge_temp, 2),
                 "linearised_temperature": round(bridge_temp, 2),
                 "heating_power": _step_heating(heating_schedule, 0, name),
+                **_trace_fields(power_trace, 0, name),
                 "solar_gain": _step_solar(solar_forecast, 0, name),
                 "outdoor_temp": None if outdoor_temp is None else round(float(outdoor_temp), 2),
                 "setpoint": round(now_sp, 2) if now_on else None,
@@ -112,7 +114,7 @@ def build_app_forecast_payload(
                 "enabled": now_on,
             }
         ]
-        if bridge_capacity is not None:
+        if bridge_capacity is not None and "heating_capacity" not in forecast[0]:
             forecast[0]["heating_capacity"] = bridge_capacity
 
         trajectory: list[float] = []
@@ -152,6 +154,7 @@ def build_app_forecast_payload(
             power = _step_heating(heating_schedule, i, name)
             if power is not None:
                 entry["heating_power"] = power
+            entry.update(_trace_fields(power_trace, i, name))
             # solar_forecast is N+1 (index 0 = now); future step i uses i+1.
             solar = _step_solar(solar_forecast, i + 1, name)
             if solar is None:
@@ -162,9 +165,10 @@ def build_app_forecast_payload(
             if i < len(outdoor_forecast):
                 step_outdoor = float(outdoor_forecast[i])
                 entry["outdoor_temp"] = round(step_outdoor, 2)
-            capacity = _capacity_at(power_meta, name, step_outdoor)
-            if capacity is not None:
-                entry["heating_capacity"] = capacity
+            if "heating_capacity" not in entry:
+                capacity = _capacity_at(power_meta, name, step_outdoor)
+                if capacity is not None:
+                    entry["heating_capacity"] = capacity
             if i < len(linearised) and isinstance(linearised[i], Mapping):
                 lin = linearised[i].get(name)
                 if lin is not None:
@@ -213,11 +217,12 @@ def build_app_forecast_payload(
                     entry["linearised_temperature"] = last_lin
                 if last_power is not None:
                     entry["heating_power"] = last_power
+                entry.update(_trace_fields(power_trace, main_n - 1, name))
                 if last_solar is not None:
                     entry["solar_gain"] = last_solar
                 if last_outdoor is not None:
                     entry["outdoor_temp"] = round(float(last_outdoor), 2)
-                if last_capacity is not None:
+                if last_capacity is not None and "heating_capacity" not in entry:
                     entry["heating_capacity"] = last_capacity
                 forecast.append(entry)
                 trajectory.append(last_temp)
@@ -341,6 +346,41 @@ def _step_solar(schedule: list[Any], index: int, room_name: str) -> float | None
     if value is None:
         return None
     return round(float(value), 1)
+
+
+def _trace_fields(
+    trace: list[Any], index: int, room_name: str
+) -> dict[str, Any]:
+    """Copy one room's heat-pump trace onto a forecast step.
+
+    ``heating_capacity`` stays the maximum heating power at that step so
+    older clients follow the outdoor-dependent limit. New fields use watts
+    and a positive COP. ``delivered_thermal_power_W`` is signed: positive
+    heats, negative cools. ``max_cooling_power_W`` is a positive magnitude.
+    ``cop`` is null when the step draws no electrical power.
+    """
+
+    if index < 0 or index >= len(trace) or not isinstance(trace[index], Mapping):
+        return {}
+    step = trace[index].get(room_name)
+    if not isinstance(step, Mapping):
+        return {}
+    fields: dict[str, Any] = {}
+    for key in (
+        "delivered_thermal_power_W",
+        "max_heating_power_W",
+        "max_cooling_power_W",
+        "electrical_power_W",
+    ):
+        if step.get(key) is None:
+            continue
+        fields[key] = round(float(step[key]), 1)
+    if "cop" in step:
+        cop = step.get("cop")
+        fields["cop"] = None if cop is None else round(float(cop), 3)
+    if "max_heating_power_W" in fields:
+        fields["heating_capacity"] = fields["max_heating_power_W"]
+    return fields
 
 
 def _capacity_at(

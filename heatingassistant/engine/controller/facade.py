@@ -374,6 +374,7 @@ class HeatingMPCController:
         )
         self._wind_forecast: List[float] = []
         self._heating_schedule: List[Dict[str, float]] = []
+        self._power_trace: List[Dict[str, Dict[str, Optional[float]]]] = []
         self._price_forecast: List[float] = []
         # Unconstrained MPC optimum per source from the last compute(), captured
         # *before* disabled-source zeroing.  Used to resume a force-disabled
@@ -587,6 +588,12 @@ class HeatingMPCController:
     def heating_schedule(self) -> List[Dict[str, float]]:
         """Planned heating power schedule from the last compute()."""
         return self._heating_schedule
+
+    @property
+    def power_trace(self) -> List[Dict[str, Dict[str, Optional[float]]]]:
+        """Per-step delivered power, outdoor-dependent limits, electrical power, and COP."""
+
+        return self._power_trace
 
     @property
     def mpc_actions(self) -> Dict[str, float]:
@@ -913,13 +920,15 @@ class HeatingMPCController:
             k0 = int(self._nmpc_k)
         n = min(int(self._horizon), len(U_abs), len(outdoor_seq))
         schedule: List[Dict[str, float]] = []
+        trace: List[Dict[str, Dict[str, Optional[float]]]] = []
         for i in range(n):
             j = i - ((k0 + i) % m)
             if j < 0:
                 j = 0
-            schedule.append(
-                self._system.heating_powers(U_abs[i], outdoor_seq[j])
-            )
+            outdoor = float(outdoor_seq[j])
+            schedule.append(self._system.heating_powers(U_abs[i], outdoor))
+            trace.append(self._system.room_power_trace(U_abs[i], outdoor))
+        self._power_trace = trace
         return schedule
 
     def _predictions_from_air(
@@ -1513,10 +1522,16 @@ class HeatingMPCController:
         self._linearised_predictions = self._extract_linearised_predictions(
             X_abs, room_list, n_rooms
         )
-        self._heating_schedule = [
-            self._system.heating_powers(U_abs[k], outdoor_seq[k])
-            for k in range(N)
-        ]
+        self._heating_schedule = []
+        self._power_trace = []
+        for k in range(N):
+            outdoor = float(outdoor_seq[k])
+            self._heating_schedule.append(
+                self._system.heating_powers(U_abs[k], outdoor)
+            )
+            self._power_trace.append(
+                self._system.room_power_trace(U_abs[k], outdoor)
+            )
         return actions
 
     def _forecast_T(self, n_fast: int) -> Optional[np.ndarray]:
@@ -1670,6 +1685,7 @@ class HeatingMPCController:
             self._wall_predictions = []
             self._linearised_predictions = []
             self._heating_schedule = []
+            self._power_trace = []
             # Report each source's current commanded fraction; the coordinator
             # overwrites these with the actually-delivered values anyway.
             actions = {
