@@ -277,8 +277,9 @@ def _assert_scaled_tick(runtime: HeatingRuntime, row: dict, *, full_command: boo
     assert room["q_model_W"] == pytest.approx(model, rel=0.05)
     assert room["q_model_display_W"] == pytest.approx(display, rel=0.05)
     if applied > 0.2:
-        assert display > 1000
-        assert room["q_model_W"] == pytest.approx(display * 0.15, rel=0.05)
+        # Model and display are the metered curve. The old 0.15 scale is gone.
+        assert 1000.0 < room["q_model_W"] < 4500.0
+        assert room["q_model_W"] == pytest.approx(display, rel=0.02)
 
 
 def _tomorrow_step(series: list[float]) -> float:
@@ -303,7 +304,8 @@ def test_live_shapes_survive_a_room_temperature_update(tmp_path: Path) -> None:
         assert price_attrs["forecast"][0]["start"].startswith("2026-11-16T00:00:00")
         assert "raw_tomorrow" not in price_attrs
         assert runtime.control_engine.heat_sources[0].name == "Living Room Heater"
-        assert runtime.control_engine.heat_sources[0].power_scale == pytest.approx(0.15)
+        assert runtime.control_engine.heat_sources[0].power_scale == pytest.approx(1.0)
+        assert runtime.control_engine.heat_sources[0].metered_curve is not None
 
         asyncio.run(_tick(runtime))
     finally:
@@ -349,7 +351,7 @@ def test_live_shapes_survive_a_room_temperature_update(tmp_path: Path) -> None:
             if entry.get("heating_power") is not None
         ]
         assert powers
-        assert max(powers) == pytest.approx(display * 0.15, rel=0.08)
+        assert max(powers) == pytest.approx(display, rel=0.25)
         rows = _tick_rows(runtime)
         assert len(rows) == 1
         _assert_scaled_tick(runtime, rows[0], full_command=True)

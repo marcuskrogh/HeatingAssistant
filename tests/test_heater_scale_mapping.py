@@ -70,23 +70,38 @@ def test_logged_tick_is_the_unscaled_heat_pump_curve():
     assert bare != pytest.approx(fitted)
 
 
-def test_packaged_fit_scales_renamed_living_room_pump_when_other_rooms_exist():
-    """Restore the packaged snapshot onto the live multi-source house.
+def test_packaged_fit_migrates_living_room_pump_off_the_scale(caplog):
+    """The packaged 1550 W + 0.15 scale becomes the metered curve.
 
-    Fails while apply_heater_scales ignores "Heat pump" unless the house has
-    exactly one heat source: modelled heat stays on the scale-1.0 curve.
+    The scale still has to find the renamed living-room pump when Office
+    and Erik's room exist. Once it does, that pair is the legacy pump base,
+    so the watts come from the meter fit and the scale is not applied.
     """
+
+    from heatingassistant.engine.heat_sources.metered_curve import (
+        living_room_metered_curve,
+    )
 
     model, living, office, erik = _house()
     snapshot = living_room_snapshot()["estimated_params"]
-    restore_estimated_parameters(model, [living, office, erik], snapshot)
+    with caplog.at_level(logging.WARNING, logger="heatingassistant.engine.parameter_lifecycle"):
+        restore_estimated_parameters(model, [living, office, erik], snapshot)
 
-    fitted = _living_room_pump(power_scale=0.15).thermal_power(_U, _T_OUT)
-    assert living.power_scale == pytest.approx(0.15)
-    assert living.thermal_power(_U, _T_OUT) == pytest.approx(fitted, abs=0.05)
+    curve = living_room_metered_curve()
+    assert living.metered_curve is not None
+    assert living.power_scale == pytest.approx(1.0)
+    assert living.thermal_power(_U, _T_OUT) == pytest.approx(
+        curve.heating_power(_U, _T_OUT), abs=0.05
+    )
+    assert model.rooms["Living Room"].internal_gain == pytest.approx(0.0)
+    assert "Migrated heat pump" in caplog.text
+    assert office.metered_curve is None
     assert office.power_scale == pytest.approx(1.0)
     assert erik.power_scale == pytest.approx(1.0)
     assert model.rooms["Living Room"].thermal_mass == pytest.approx(13293529.957768452)
+    held = living.thermal_power(_U, _T_OUT)
+    living.power_scale = 0.5
+    assert living.thermal_power(_U, _T_OUT) == pytest.approx(held)
 
 
 def test_multi_room_scales_use_room_kind_and_entity_not_display_name(caplog):

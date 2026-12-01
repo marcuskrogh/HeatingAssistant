@@ -421,8 +421,58 @@ def restore_estimated_parameters(
     if isinstance(connections, Mapping):
         apply_inter_room_resistances(model, connections)
 
+    migrate_legacy_pump_base(model, heat_sources)
     _rebuild_model(model)
     return active
+
+
+def migrate_legacy_pump_base(model: Any, heat_sources: Sequence[Any]) -> None:
+    """Drop the living-room pump base that was stored as internal gain.
+
+    The November fit put the pump's minimum output in ``internal_gain``
+    (1550 W) and a scale of 0.15 on the rated curve. The metered curve
+    already contains that heat. Applying both would double-count it.
+    Other rooms and other scales are left alone.
+    """
+
+    from .heat_sources.metered_curve import (
+        LEGACY_PUMP_BASE_INTERNAL_GAIN_W,
+        LEGACY_PUMP_POWER_SCALE,
+        living_room_metered_curve,
+    )
+
+    rooms = getattr(model, "rooms", {}) or {}
+    for source in heat_sources:
+        if type(source).__name__ != "HeatPump":
+            continue
+        if getattr(source, "metered_curve", None) is not None:
+            continue
+        room = rooms.get(getattr(source, "room", None))
+        if room is None:
+            continue
+        try:
+            gain = float(getattr(room, "internal_gain", 0.0) or 0.0)
+            scale = float(getattr(source, "power_scale", 1.0))
+        except (TypeError, ValueError):
+            continue
+        if abs(gain - LEGACY_PUMP_BASE_INTERNAL_GAIN_W) > 1.0:
+            continue
+        if abs(scale - LEGACY_PUMP_POWER_SCALE) > 1e-6:
+            continue
+        source.set_metered_curve(living_room_metered_curve())
+        source.power_scale = 1.0
+        room.internal_gain = 0.0
+        _LOGGER.warning(
+            "Migrated heat pump %r in %r: removed power_scale %.2f and "
+            "internal_gain %.0f W (the pump minimum was stored on the room). "
+            "Delivered heat now comes from the metered curve. "
+            "Internal gain is only the non-heater residual, now 0 W "
+            "until the room model is re-identified.",
+            getattr(source, "name", ""),
+            getattr(source, "room", ""),
+            scale,
+            gain,
+        )
 
 
 def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, Any]:
@@ -603,6 +653,13 @@ def _apply_scales_to_sources(
     sources = list(heat_sources)
     for index, scale in bound.items():
         source = sources[index]
+        if getattr(source, "ignores_power_scale", False):
+            _LOGGER.info(
+                "Heat pump %r keeps the metered curve; stored power_scale %.4f is not applied",
+                getattr(source, "name", ""),
+                float(scale),
+            )
+            continue
         source.power_scale = float(scale)
         applied[str(getattr(source, "name", ""))] = float(source.power_scale)
     for key in unmapped:

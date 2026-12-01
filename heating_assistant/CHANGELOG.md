@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.1
+
+- The living-room heat pump uses a meter fit of heating power, electrical power, and COP against the command and outdoor temperature. The old 1550 W internal gain and power_scale 0.15 are removed on upgrade so that heat is not counted twice (SWD-676).
+
 # 2026.12.0
 
 - A fitted heater scale is now matched to the right heater by its entity, or by its room and heat-source type, instead of only by its saved name. The Living Room heater gets its fitted scale (0.15) again; since the Office and Erik's room heaters were added it had silently used 1.0 (SWD-675, PR #730). A scale that matches no heater logs a warning and is not used.

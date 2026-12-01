@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Optional
 
 from .base import HeatSource, _T_SUPPLY_K, _soft_ceiling
+from .metered_curve import MeteredHeatPumpCurve
+
+_LOGGER = logging.getLogger(__name__)
 
 def _cop_at_temp(cop_rated: float, cop_temp_ref: float, outdoor_temp: float) -> float:
     """
@@ -80,7 +84,9 @@ class HeatPump(HeatSource):
         heating_efficiency: float = 1.0,
         power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
+        metered_curve: Optional[MeteredHeatPumpCurve] = None,
     ) -> None:
+        self._metered: Optional[MeteredHeatPumpCurve] = metered_curve
         # Phase 1 B2 default τ_em = 0 at the class level — the
         # commanded fraction reaches the thermal node instantly.
         # Typology-based defaults (heat-pump-internal-unit ≈ 60 s,
@@ -116,6 +122,31 @@ class HeatPump(HeatSource):
         # so they are re-computed whenever ``power_scale`` is reassigned.
         self._recompute_power_scaled_gains()
 
+    @HeatSource.power_scale.setter
+    def power_scale(self, value: float) -> None:
+        self._power_scale = float(value)
+        if self._metered is not None and abs(self._power_scale - 1.0) > 1e-6:
+            _LOGGER.info(
+                "Heat pump %s ignores power_scale %.4f; "
+                "delivered heat comes from the metered curve",
+                self.name,
+                self._power_scale,
+            )
+        self._recompute_power_scaled_gains()
+
+    @property
+    def metered_curve(self) -> Optional[MeteredHeatPumpCurve]:
+        return self._metered
+
+    @property
+    def ignores_power_scale(self) -> bool:
+        """True when watts come from the metered curve, not ``power_scale``."""
+
+        return self._metered is not None
+
+    def set_metered_curve(self, curve: Optional[MeteredHeatPumpCurve]) -> None:
+        self._metered = curve
+
     def _recompute_power_scaled_gains(self) -> None:
         """Re-derive cached thermal-output constants after a scale change."""
         self._q_cool_const: float = (
@@ -146,7 +177,9 @@ class HeatPump(HeatSource):
 
     @property
     def elec_per_unit_heat(self) -> float:
-        # COP cancels: P_elec = configured thermal / COP at full command.
+        # Marginal electrical power per unit of heating command.
+        if self._metered is not None:
+            return self._metered.p_u_w
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
         return electric_max * self.heating_efficiency
 
@@ -154,6 +187,8 @@ class HeatPump(HeatSource):
     def elec_per_unit_cool(self) -> float:
         if not self.can_cool:
             return 0.0
+        if self._metered is not None:
+            return self._metered.p_u_w
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
         return electric_max * self.cooling_efficiency
 
@@ -167,6 +202,8 @@ class HeatPump(HeatSource):
 
     def cop(self, outdoor_temp: float) -> float:
         """Return the estimated COP at the given outdoor temperature."""
+        if self._metered is not None:
+            return self._metered.cop(1.0, outdoor_temp)
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
         return max(1.0, self._cop_scale * _T_SUPPLY_K / max(_T_SUPPLY_K - outdoor_temp - 273.15, 1.0))
@@ -186,7 +223,15 @@ class HeatPump(HeatSource):
         return self.smooth_thermal_power(float(setpoint_fraction), outdoor_temp)
 
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:
-        """COP-limited rated heating capacity at ``u = 1`` without ``power_scale``."""
+        """Heating power at full command [W].
+
+        A metered curve returns that curve at ``u = 1``. Otherwise this is
+        the COP-limited rated capacity without ``power_scale``.
+        """
+        if self._metered is not None:
+            if outdoor_temp < self.min_outdoor_temp:
+                return 0.0
+            return self._metered.max_heating_power(outdoor_temp)
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
         cop_now = max(
@@ -221,6 +266,8 @@ class HeatPump(HeatSource):
         float
             Negative thermal power (heat removal) [W].
         """
+        if self._metered is not None:
+            return self._metered.cooling_power(-1.0, outdoor_temp)
         if self.cop_rated <= 0:
             return 0.0
         return -self._q_cool_const
@@ -235,6 +282,8 @@ class HeatPump(HeatSource):
         :meth:`display_smooth_thermal_power`; use :meth:`cooling_power` for the
         MPC plant model only.
         """
+        if self._metered is not None and self.can_cool:
+            return self._metered.max_cooling_power(self.cop_temp_ref)
         if not self.can_cool or self.cop_rated <= 0:
             return 0.0
         return self._electric_max * self.cooling_cop * self.cooling_efficiency
@@ -243,6 +292,8 @@ class HeatPump(HeatSource):
         self, setpoint_fraction: float, outdoor_temp: float = 0.0,
     ) -> float:
         """Configured thermal output for sensors/plots (ignores ``power_scale``)."""
+        if self._metered is not None:
+            return self._metered.thermal_power(setpoint_fraction, outdoor_temp)
         if self.can_cool:
             return self.display_smooth_thermal_power(
                 float(setpoint_fraction), outdoor_temp,
@@ -258,6 +309,8 @@ class HeatPump(HeatSource):
         capacities so room-view plots reflect heater configuration rather than
         the internal sysid scale factor.
         """
+        if self._metered is not None:
+            return self._metered.thermal_power(u, outdoor_temp)
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
         q_heat = self.rated_heating_capacity(outdoor_temp)
@@ -376,6 +429,8 @@ class HeatPump(HeatSource):
             Thermal power [W].  Positive values represent heat addition;
             negative values represent heat removal (cooling).
         """
+        if self._metered is not None:
+            return self._metered.thermal_power(u, outdoor_temp)
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
         cop_now = max(1.0, self._cop_scale * _T_SUPPLY_K / max(_T_SUPPLY_K - outdoor_temp - 273.15, 1.0))
