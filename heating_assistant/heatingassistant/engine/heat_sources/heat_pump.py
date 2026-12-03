@@ -128,6 +128,7 @@ class HeatPump(HeatSource):
         cop_rated: Optional[float] = None,
         cop_temp_ref: Optional[float] = None,
         min_load_fraction: Optional[float] = None,
+        hvac_mode: Optional[str] = None,
     ) -> None:
         """Change the rated heat model and re-derive every cached constant.
 
@@ -142,6 +143,10 @@ class HeatPump(HeatSource):
             self.cop_temp_ref = float(cop_temp_ref)
         if min_load_fraction is not None:
             self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
+        if hvac_mode is not None:
+            mode = str(hvac_mode)
+            if mode in ("heat", "heat_cool", "cool"):
+                self.hvac_mode = mode
         self._electric_max = (
             self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
         )
@@ -181,12 +186,14 @@ class HeatPump(HeatSource):
 
     @property
     def command_floor(self) -> float:
-        """Minimum load m applied to the heating command (heat mode only).
+        """Minimum load m applied whenever this pump is heating.
 
-        In ``heat_cool`` and ``cool`` modes command 0 is idle, so the floor is
-        0 there; a configured ``min_load_fraction`` is ignored in those modes.
+        Used in ``heat`` and ``heat_cool`` modes, so a living-room unit that
+        cannot switch off is modelled correctly without forcing the climate
+        entity into heat-only mode. In ``cool`` mode there is no heating, so
+        the floor is 0. Cooling commands (u < 0) are unchanged.
         """
-        return self.min_load_fraction if self.hvac_mode == "heat" else 0.0
+        return self.min_load_fraction if self.hvac_mode in ("heat", "heat_cool") else 0.0
 
     def _load_factor(self, setpoint_fraction: float) -> float:
         """Share of full-load heat at heating command ``u``: ``m + (1 - m) u``."""
@@ -321,7 +328,7 @@ class HeatPump(HeatSource):
         q_cool = self.rated_cooling_power
         if q_heat <= 0.0 or q_cool <= 0.0:
             return q_heat * self._load_factor(u)
-        return q_heat * u if u >= 0.0 else q_cool * u
+        return q_heat * self._load_factor(u) if u >= 0.0 else q_cool * u
 
     def target_temperature(
         self,
@@ -455,7 +462,7 @@ class HeatPump(HeatSource):
         # then believed it could coast for free and rode the comfort boundary.
         # ``k_base`` is retained for API compatibility but no longer shapes the
         # curve.
-        return q_heat * u if u >= 0.0 else q_cool * u
+        return q_heat * self._load_factor(u) if u >= 0.0 else q_cool * u
 
     def control_for_power_fraction(
         self, power_fraction: float, outdoor_temp: float = 0.0, k_sigmoid: float = 5.0,
