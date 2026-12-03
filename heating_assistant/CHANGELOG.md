@@ -4,6 +4,11 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.3
+
+- Health: a Supervisor MQTT discovery error that happened at start-up is no longer kept as a warning after the broker has connected (PR #744).
+- Heat pumps in heat mode can have a minimum load (`min_load_fraction`). The Living Room is moved once onto the fitted one-node model (capacity 200 MJ/K, loss 42.11 W/K, heat fraction 0.6851, solar scale 2.207, internal gain −944.4 W, minimum load 0.5). The previous values go to the parameter history so the change can be reverted (PR #745).
+
 # 2026.12.2
 
 - The Office and Erik's Room get the one-node models fitted in Mirra, in place of the old placeholder (capacity 2.5 MJ/K, resistance 0.05 K/W). The Office is 8.0 MJ/K and 32.5 W/K with 511 W of unexplained heat; Erik's Room is 1.169 MJ/K, 7.15 W/K to outdoors and 121.1 W/K to the Living Room, with a 1300 W panel at scale 0.806. Erik's room also gets its own controller penalties (input rate of movement 200, comfort-band 250 and 100, setpoint 0). A room already changed or identified is left alone; the previous values go to the parameter history (PR #742).
