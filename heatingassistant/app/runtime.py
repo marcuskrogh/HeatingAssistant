@@ -1752,11 +1752,27 @@ class HeatingRuntime(
             "mqtt_ssl": bool(self.options.get("mqtt_ssl", False)),
             "mqtt_username": self.options.get("mqtt_username") or "",
             "mqtt_last_error": self._mqtt_last_error(),
-            "mqtt_discovery_error": get_last_discovery_error(),
+            "mqtt_discovery_error": self._mqtt_discovery_error_for_health(),
             "supervisor_token_present": bool(os.environ.get("SUPERVISOR_TOKEN")),
             "hass_states": self.hass_states(),
             "pe_job": sysid_services.pe_job_snapshot(self),
         }
+
+    def _mqtt_discovery_error_for_health(self) -> str | None:
+        """Supervisor discovery failure that still matters, or None.
+
+        A failed ``/services/mqtt`` lookup at start-up is only a problem while
+        the broker connection is down. With a live connection (stored or
+        option credentials) the old failure is stale: Supervisor answers
+        ``HTTP 400: Service not enabled`` for a moment while Core or Mosquitto
+        restarts, the retry loop stops once connected, and nothing ever clears
+        the process-wide error, so /api/health stayed at ``warning``.
+        """
+
+        error = get_last_discovery_error()
+        if error and self._mqtt_connected():
+            return None
+        return error
 
     @property
     def history_buffer(self) -> deque[dict[str, Any]]:
@@ -1835,7 +1851,7 @@ class HeatingRuntime(
             "mqtt_source": self.options.get("mqtt_source") or "options",
             "mqtt_connected": self._mqtt_connected(),
             "mqtt_last_error": self._mqtt_last_error(),
-            "mqtt_discovery_error": get_last_discovery_error(),
+            "mqtt_discovery_error": self._mqtt_discovery_error_for_health(),
             "supervisor_token_present": bool(os.environ.get("SUPERVISOR_TOKEN")),
             "bindings_count": len(self.bindings),
             "control": self._control_status(),
