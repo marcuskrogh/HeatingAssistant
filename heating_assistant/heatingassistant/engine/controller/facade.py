@@ -25,7 +25,11 @@ from mbc.estimation import (
 )
 
 from ..const import (
+    CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT,
+    CONF_SOFT_CONSTRAINT_WEIGHT,
+    CONF_TRACKING_WEIGHT,
     DEFAULT_FROST_PROTECTION,
+    DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY,
     DEFAULT_NMPC_FAST_SUBSTEPS,
     DEFAULT_NMPC_HORIZON_H,
     DEFAULT_NMPC_PERIOD,
@@ -37,6 +41,14 @@ from ..const import (
     OFF_PERIOD_TMAX,
     coerce_mpc_mode,
     coerce_nmpc_max_compute_s,
+)
+from ..room_weights import (
+    diagonal_matrix,
+    horizon_weight_profile,
+    input_rate_vector,
+    output_penalty_values,
+    output_weight_vector,
+    rate_penalty_by_room,
 )
 from ..heat_sources import HeatSource
 from ..nmpc_ocp import (
@@ -140,12 +152,18 @@ class HeatingMPCController:
     measurement_dt    : EKF measurement interval [s].  If None, falls back to dt.
     latitude          : site latitude [deg]
     longitude         : site longitude [deg]
-    tracking_weight   : weight on ||z - z_ref||^2_Q (kept for API; NMPC cost
-                        does not add setpoint pull).
-    energy_weight     : weight on ||u||^2_R (QP glue only).
-    smoothing_weight  : ROM weight on ||Delta u||^2 in the slow OCP.
-    soft_constraint_weight : quadratic penalty rho on comfort-zone violations.
-    soft_constraint_linear_weight : kept for API; unused by the NMPC cost.
+    tracking_weight   : house setpoint deviation penalty (diagonal of Q). A room
+                        attribute overrides it. The nonlinear cost does not add
+                        setpoint pull.
+    energy_weight     : house-wide weight on ||u||^2_R (linear planner only).
+    input_rate_of_movement_penalty : house penalty on ||Delta u||^2. Each heater
+                        uses its room's value when that room has one. The
+                        keyword smoothing_weight is the old name for this penalty.
+    soft_constraint_weight : house quadratic penalty on comfort-band violations.
+                        A room attribute overrides it.
+    soft_constraint_linear_weight : house linear penalty on comfort-band
+                        violations. A room attribute overrides it. The nonlinear
+                        cost does not add this term.
     sigma_w           : process-noise std dev for the SDE / EKF [K/sqrt(s)].
     sigma_v           : measurement-noise std dev [K].
     sigma_b           : offset-state process-noise std dev [K/sqrt(s)].
@@ -169,7 +187,7 @@ class HeatingMPCController:
         albedo: float = 0.2,
         tracking_weight: float = DEFAULT_SETPOINT_PULL_WEIGHT,
         energy_weight: float = 0.01,
-        smoothing_weight: float = 0.1,
+        smoothing_weight: float = DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY,
         soft_constraint_weight: float = DEFAULT_SOFT_CONSTRAINT_WEIGHT,
         soft_constraint_linear_weight: float = 0.0,
         terminal_weight: float = 100.0,
@@ -189,6 +207,7 @@ class HeatingMPCController:
         u_ref_gate: float = 0.02,
         solar_gain_smoothing_tau_s: Optional[float] = None,
         mpc_mode: str = "nmpc",
+        input_rate_of_movement_penalty: Optional[float] = None,
     ) -> None:
         self._sources = heat_sources
         self._mpc_mode = coerce_mpc_mode(mpc_mode)
@@ -227,9 +246,15 @@ class HeatingMPCController:
             raise ValueError(
                 f"tracking_weight must be >= 0; got {tracking_weight}"
             )
-        if smoothing_weight < 0.0:
+        rate_penalty = (
+            float(smoothing_weight)
+            if input_rate_of_movement_penalty is None
+            else float(input_rate_of_movement_penalty)
+        )
+        if rate_penalty < 0.0:
             raise ValueError(
-                f"smoothing_weight must be >= 0; got {smoothing_weight}"
+                "input rate of movement penalty must be >= 0; "
+                f"got {rate_penalty}"
             )
         # p_deadband / u_ref_gate accepted for API compatibility; unused.
         _ = (p_deadband, u_ref_gate)
@@ -280,14 +305,58 @@ class HeatingMPCController:
         )
 
         # ── OCP cost matrices ────────────────────────────────────────────
-        Q_cv = _diag_np(n_z, float(tracking_weight))
-        R_cv = _diag_np(n_u, float(energy_weight))
-        P_cv = _diag_np(n_z, float(terminal_weight) * float(tracking_weight))
-        S_cv = _diag_np(n_u, float(smoothing_weight)) if smoothing_weight > 0.0 else None
+        # House scalars fill any room that did not set its own penalty.
+        # Outputs (setpoint and comfort band) follow room order. Heater
+        # commands follow heat-source order and take the penalty of the
+        # room that heater serves.
+        tracking_values = output_weight_vector(
+            output_penalty_values(model, room_list, CONF_TRACKING_WEIGHT),
+            float(tracking_weight),
+        )
+        if tracking_values.size < n_z:
+            tracking_values = np.concatenate(
+                [
+                    tracking_values,
+                    np.full(n_z - tracking_values.size, float(tracking_weight)),
+                ]
+            )
+        elif tracking_values.size > n_z:
+            tracking_values = tracking_values[:n_z]
+        band_values = output_weight_vector(
+            output_penalty_values(model, room_list, CONF_SOFT_CONSTRAINT_WEIGHT),
+            float(soft_constraint_weight),
+        )
+        band_linear_values = output_weight_vector(
+            output_penalty_values(
+                model, room_list, CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT
+            ),
+            float(soft_constraint_linear_weight),
+        )
+        if band_values.size != n_rooms:
+            band_values = np.full(n_rooms, float(soft_constraint_weight))
+        if band_linear_values.size != n_rooms:
+            band_linear_values = np.full(
+                n_rooms, float(soft_constraint_linear_weight)
+            )
+        rate_values = input_rate_vector(
+            [src.room for src in heat_sources],
+            rate_penalty_by_room(model, room_list),
+            rate_penalty,
+        )
+        if rate_values.size != n_u:
+            rate_values = np.full(n_u, rate_penalty)
 
-        # Soft-constraint penalties on comfort-corridor violations
-        rho = float(soft_constraint_weight)
-        rho_lin = float(soft_constraint_linear_weight)
+        Q_cv = diagonal_matrix(tracking_values)
+        R_cv = _diag_np(n_u, float(energy_weight))
+        P_cv = diagonal_matrix(float(terminal_weight) * tracking_values)
+        S_cv = diagonal_matrix(rate_values) if np.any(rate_values > 0.0) else None
+
+        # Comfort-band penalties. The linear planner wants one row per
+        # horizon step so a per-room vector is not mistaken for per-step
+        # scalars. The nonlinear cost uses the per-room vector directly.
+        # Its linear term stays unused there, matching the previous cost.
+        rho = horizon_weight_profile(band_values, self._horizon)
+        rho_lin = horizon_weight_profile(band_linear_values, self._horizon)
 
         # Comfort corridor half-width: use maximum comfort_offset across all rooms
         y_offset = max(
@@ -389,8 +458,14 @@ class HeatingMPCController:
         self._nmpc_k: int = 0
         self._nmpc_plan_epoch: Optional[float] = None
         self._nmpc_warm: Optional[np.ndarray] = None
-        self._rho = float(rho)
-        self._smoothing_weight = float(smoothing_weight)
+        self._rho = float(soft_constraint_weight)
+        self._band_weights = np.asarray(band_values, dtype=float).copy()
+        self._band_linear_weights = np.asarray(band_linear_values, dtype=float).copy()
+        self._tracking_weights = np.asarray(tracking_values, dtype=float).copy()
+        self._input_rate_weights = np.asarray(rate_values, dtype=float).copy()
+        self._input_rate_of_movement_penalty = float(rate_penalty)
+        # House scalar under the old attribute name so existing readers keep working.
+        self._smoothing_weight = float(rate_penalty)
         self._n_int_steps = int(n_int_steps)
         self._reject_since: Optional[float] = None
         self._watchdog_tripped: bool = False
@@ -1250,8 +1325,8 @@ class HeatingMPCController:
             d_fast,
             t_min=t_min,
             t_max=t_max,
-            rho=self._rho,
-            s_rom=self._smoothing_weight,
+            rho=self._band_weights,
+            s_rom=self._input_rate_weights,
             energy_price_weight=self._energy_price_weight,
             price_slow=price_slow,
             u_min=slow_lo,

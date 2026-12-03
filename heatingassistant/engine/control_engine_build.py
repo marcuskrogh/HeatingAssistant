@@ -8,6 +8,7 @@ from typing import Any
 
 from . import const
 from .nmpc_timing import timing_from_dt_horizon
+from .room_weights import configured_rate_penalty
 from .solar_model import coerce_solar_gain_smoothing_tau_s
 
 _LOGGER = logging.getLogger("heatingassistant.engine.control_loop")
@@ -91,8 +92,8 @@ class BuildMixin:
             energy_weight=float(
                 config.get("energy_weight", const.DEFAULT_ENERGY_WEIGHT)
             ),
-            smoothing_weight=float(
-                config.get("smoothing_weight", const.DEFAULT_SMOOTHING_WEIGHT)
+            input_rate_of_movement_penalty=configured_rate_penalty(
+                config, const.DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY
             ),
             soft_constraint_weight=float(
                 config.get(

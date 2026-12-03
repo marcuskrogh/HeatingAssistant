@@ -136,7 +136,7 @@ def test_room_charts_import_cache_bust() -> None:
         assert "room-charts.js?v=159" in room_detail
         assert "room-charts.js?v=159" in mpc_preview
         assert "mpc-preview-charts.js?v=158" in tuning
-        assert "industrial-dashboard.js?v=174" in index
-        assert "return '174'" in dashboard
+        assert "industrial-dashboard.js?v=175" in index
+        assert "return '175'" in dashboard
         assert "room-charts.js?v=124" not in room_detail
         assert "room-charts.js?v=124" not in mpc_preview
