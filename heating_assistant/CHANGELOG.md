@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.1
+
+- Each room can set its own input rate of movement penalty, comfort-band violation penalty and its linear term, and setpoint deviation penalty. The input rate of movement penalty is the old smoothing weight (the Tuning label was "Output smoothing"); a stored smoothing_weight is copied to the new name automatically. A room with no value keeps the house value, so behaviour is unchanged until a room value is set (PR #740).
+
 # 2026.12.0
 
 - A fitted heater scale is now matched to the right heater by its entity, or by its room and heat-source type, instead of only by its saved name. The Living Room heater gets its fitted scale (0.15) again; since the Office and Erik's room heaters were added it had silently used 1.0 (SWD-675, PR #730). A scale that matches no heater logs a warning and is not used.
