@@ -4,6 +4,11 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.4
+
+- The Living Room one-node migration now recognises the stock Large-room configuration (capacity 9 MJ/K, resistance 0.05 K/W) and runs while the heat pump is in heat-and-cool, without changing that mode. The minimum load and the outdoor-temperature coefficient of performance apply whenever the pump is heating. The previous values go to the parameter history so the change can be reverted (PR #747).
+- Health: `/api/health` no longer keeps a stale Supervisor MQTT discovery error after the broker is connected (PR #747).
+
 # 2026.12.3
 
 - Health: a Supervisor MQTT discovery error that happened at start-up is no longer kept as a warning after the broker has connected (PR #744).
