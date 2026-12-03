@@ -80,6 +80,7 @@ class HeatPump(HeatSource):
         heating_efficiency: float = 1.0,
         power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
+        min_load_fraction: float = 0.0,
     ) -> None:
         # Phase 1 B2 default τ_em = 0 at the class level — the
         # commanded fraction reaches the thermal node instantly.
@@ -105,6 +106,10 @@ class HeatPump(HeatSource):
         self.cooling_cop = cooling_cop
         self.cooling_efficiency = cooling_efficiency
         self.heating_efficiency = heating_efficiency
+        # Minimum load m: in heat mode the unit cannot switch off, so command 0
+        # still delivers m of full-load heat and draws m of full electrical
+        # power. Clamped to [0, 0.95] so the command keeps some authority.
+        self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
 
         # Precomputed constants (cop_rated is fixed at construction time)
         self._electric_max: float = max_power / cop_rated if cop_rated > 0 else 0.0
@@ -114,6 +119,36 @@ class HeatPump(HeatSource):
         # Power-scale-dependent thermal-output caches (cooling const, base heat
         # output at COP=1, and the rated-output ceiling).  Derived in the hook
         # so they are re-computed whenever ``power_scale`` is reassigned.
+        self._recompute_power_scaled_gains()
+
+    def set_rated_model(
+        self,
+        *,
+        max_power: Optional[float] = None,
+        cop_rated: Optional[float] = None,
+        cop_temp_ref: Optional[float] = None,
+        min_load_fraction: Optional[float] = None,
+    ) -> None:
+        """Change the rated heat model and re-derive every cached constant.
+
+        Used when a stored parameter set (a fit or its revert) carries the heat
+        pump's own model, not only its ``power_scale``.
+        """
+        if max_power is not None:
+            self.max_power = float(max_power)
+        if cop_rated is not None:
+            self.cop_rated = float(cop_rated)
+        if cop_temp_ref is not None:
+            self.cop_temp_ref = float(cop_temp_ref)
+        if min_load_fraction is not None:
+            self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
+        self._electric_max = (
+            self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
+        )
+        _t_ref_k = self.cop_temp_ref + 273.15
+        self._cop_scale = (
+            self.cop_rated * max(_T_SUPPLY_K - _t_ref_k, 1.0) / _T_SUPPLY_K
+        )
         self._recompute_power_scaled_gains()
 
     def _recompute_power_scaled_gains(self) -> None:
@@ -145,10 +180,32 @@ class HeatPump(HeatSource):
         return self.hvac_mode in ("cool", "heat_cool") and self.cooling_cop > 0
 
     @property
+    def command_floor(self) -> float:
+        """Minimum load m applied to the heating command (heat mode only).
+
+        In ``heat_cool`` and ``cool`` modes command 0 is idle, so the floor is
+        0 there; a configured ``min_load_fraction`` is ignored in those modes.
+        """
+        return self.min_load_fraction if self.hvac_mode == "heat" else 0.0
+
+    def _load_factor(self, setpoint_fraction: float) -> float:
+        """Share of full-load heat at heating command ``u``: ``m + (1 - m) u``."""
+        m = self.command_floor
+        u = max(0.0, float(setpoint_fraction))
+        return m + (1.0 - m) * u if m > 0.0 else u
+
+    @property
     def elec_per_unit_heat(self) -> float:
         # COP cancels: P_elec = configured thermal / COP at full command.
+        # Slope of the electrical draw over the command; the draw at command 0
+        # is ``elec_offset_heat``.
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.heating_efficiency
+        return electric_max * self.heating_efficiency * (1.0 - self.command_floor)
+
+    @property
+    def elec_offset_heat(self) -> float:
+        electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
+        return electric_max * self.heating_efficiency * self.command_floor
 
     @property
     def elec_per_unit_cool(self) -> float:
@@ -263,7 +320,7 @@ class HeatPump(HeatSource):
         q_heat = self.rated_heating_capacity(outdoor_temp)
         q_cool = self.rated_cooling_power
         if q_heat <= 0.0 or q_cool <= 0.0:
-            return q_heat * max(0.0, u)
+            return q_heat * self._load_factor(u)
         return q_heat * u if u >= 0.0 else q_cool * u
 
     def target_temperature(
@@ -383,8 +440,9 @@ class HeatPump(HeatSource):
         q_cool = self._q_cool_const
 
         if not self.can_cool or q_heat <= 0.0 or q_cool <= 0.0:
-            # Degenerate / heat-only: fall back to linear heating-only model
-            return q_heat * max(0.0, u)
+            # Degenerate / heat-only: heat is q_heat times the load share
+            # (``u`` itself when there is no minimum load).
+            return q_heat * self._load_factor(u)
 
         # Piecewise-linear power curve: heating delivers +q_heat·u for u ≥ 0 and
         # cooling delivers q_cool·u (negative) for u < 0, with φ(0) = 0.
@@ -416,6 +474,10 @@ class HeatPump(HeatSource):
         linear heat-only identity.
         """
         pf = float(power_fraction)
+        m = self.command_floor
+        if m > 0.0 and pf >= 0.0:
+            # Delivered share is m + (1 - m) u, so a share pf needs this u.
+            pf = (pf - m) / (1.0 - m)
         return max(self.u_min, min(self.u_max, pf))
 
 

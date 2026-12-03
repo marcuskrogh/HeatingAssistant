@@ -64,9 +64,14 @@ from .const import (
     SOURCE_TYPE_ELECTRIC,
     SOURCE_TYPE_HEAT_PUMP,
 )
-from .parameter_lifecycle import _MAX_PARAMETER_HISTORY, _active_from_snapshot
+from .parameter_lifecycle import (
+    _MAX_PARAMETER_HISTORY,
+    PARAMETER_HISTORY_KEY,
+    _active_from_snapshot,
+)
 
 MIGRATIONS_KEY = "room_fit_migrations"
+LIVING_MIGRATION = "living_room_one_node_2026-12-03"
 _FIT_TIME = "2026-12-03T00:00:00+00:00"
 
 PLACEHOLDER_THERMAL_MASS = 2_500_000.0
@@ -115,6 +120,41 @@ ERIK_FIT: dict[str, Any] = {
 }
 
 
+#: Living Room, Mirra SWD-692 (``docs/rooms``, evidence/swd-692, ``oe-c200``).
+#: One node with the capacity fixed at 200 MJ/K (the data only fix ratios), loss
+#: conductance 42.11 W/K, heat fraction eta 0.6851 (stored as the heat pump's
+#: ``power_scale``), solar scale 2.207, unexplained heat -944.4 W. Heat pump
+#: (heat mode): minimum load 0.5, so command 0 still delivers half of full-load
+#: heat and draws half of full electrical power. Heat is command share times
+#: electric power times COP(outdoor temperature) (Carnot ratio, 35 degC supply).
+#: The three numbers (rated heat 3589 W and COP 8.5 at 15.7 degC, so 422 W of
+#: electric power at full load; Mirra's pump draws 0.42 kW) are least-squares
+#: fitted to Mirra's heat on the recorded commands and outdoor temperatures:
+#: 69 W RMS on a mean of 1674 W. Mirra's COP also rises at part load, which a
+#: map linear in the command cannot hold, so full-command heat is 4 to 15 %
+#: high and heat at command 0 is up to 8 % low.
+LIVING_FIT: dict[str, Any] = {
+    "thermal_mass": 200.0e6,
+    "r_external": 1.0 / 42.11,
+    "internal_gain": -944.4,
+    "solar_scale": 2.207,
+    "power_scale": 0.6851,
+    "source": "mirra-swd-692",
+}
+LIVING_HEAT_PUMP: dict[str, float] = {
+    "max_power": 3589.0,
+    "cop_rated": 8.5,
+    "cop_temp_ref": 15.7,
+    "min_load_fraction": 0.5,
+}
+
+#: Living-room parameter sets that this migration replaces: the placeholder,
+#: the 26 September fit and the November fit (``living_room_fit``).
+_NOVEMBER_THERMAL_MASS = 13_293_529.96
+_NOVEMBER_R_EXTERNAL = 0.009081036
+_SEPTEMBER_BOUNDS = (2.4e8, 3.2e8, 250.0, 320.0)
+
+
 def _close(value: Any, target: float, rel: float = 1e-6) -> bool:
     try:
         return math.isclose(float(value), target, rel_tol=rel)
@@ -134,6 +174,31 @@ def _snapshot_room_is_identified(active: Mapping[str, Any], name: str) -> bool:
         return False
     entry = rooms.get(name)
     return isinstance(entry, Mapping) and bool(entry.get("is_estimated"))
+
+
+def _sync_explicit_history(
+    options: MutableMapping[str, Any],
+    old_active: Mapping[str, Any],
+    new_active: Mapping[str, Any],
+    previous: Mapping[str, Any],
+) -> None:
+    """Keep the stored parameter-history list in step with the snapshot.
+
+    Once a parameter set has been stored the panel and ``revert_parameters``
+    read ``parameter_history`` (the active set first, then older ones), not the
+    snapshot's own ``history``. Without this the migration's revert entry would
+    exist but never be offered.
+    """
+
+    explicit = options.get(PARAMETER_HISTORY_KEY)
+    if not isinstance(explicit, list):
+        return
+    rest = [dict(x) for x in explicit if isinstance(x, Mapping)]
+    if rest and rest[0].get("rooms") == old_active.get("rooms"):
+        rest = rest[1:]
+    options[PARAMETER_HISTORY_KEY] = [dict(new_active), dict(previous), *rest][
+        : _MAX_PARAMETER_HISTORY + 1
+    ]
 
 
 def _set_snapshot(options: MutableMapping[str, Any], fits: Mapping[str, Mapping[str, Any]]) -> None:
@@ -188,6 +253,7 @@ def _set_snapshot(options: MutableMapping[str, Any], fits: Mapping[str, Mapping[
         }
     )
     options[CONF_ESTIMATED_PARAMS] = snapshot
+    _sync_explicit_history(options, active, new_active, previous)
 
 
 def _fit_heaters(options: MutableMapping[str, Any], name: str, fit: Mapping[str, Any]) -> None:
@@ -261,3 +327,167 @@ def apply_office_erik_fits(options: MutableMapping[str, Any]) -> bool:
     if changed:
         options[MIGRATIONS_KEY] = done
     return changed
+
+
+def _is_known_living_set(room: Mapping[str, Any]) -> bool:
+    """True for the placeholder, the 26 September set or the November set."""
+
+    if _is_placeholder(room):
+        return True
+    if _close(room.get("thermal_mass"), _NOVEMBER_THERMAL_MASS, 0.01) and _close(
+        room.get("r_external"), _NOVEMBER_R_EXTERNAL, 0.01
+    ):
+        return True
+    try:
+        capacity = float(room.get("thermal_mass"))
+        resistance = float(room.get("r_external"))
+    except (TypeError, ValueError):
+        return False
+    if resistance <= 0.0:
+        return False
+    lo_c, hi_c, lo_ua, hi_ua = _SEPTEMBER_BOUNDS
+    return lo_c <= capacity <= hi_c and lo_ua <= 1.0 / resistance <= hi_ua
+
+
+def _living_heat_pumps(options: Mapping[str, Any]) -> list[dict[str, Any]]:
+    sources = options.get(CONF_HEAT_SOURCES)
+    if not isinstance(sources, list):
+        return []
+    return [
+        s
+        for s in sources
+        if isinstance(s, dict)
+        and s.get("room") == LIVING_ROOM
+        and str(s.get("type") or SOURCE_TYPE_ELECTRIC) == SOURCE_TYPE_HEAT_PUMP
+    ]
+
+
+def _heat_pump_entry(source: Mapping[str, Any], scale: float) -> dict[str, Any]:
+    """Snapshot entry of one heat pump: scale plus its own heat model."""
+
+    return {
+        "power_scale": float(scale),
+        "room": LIVING_ROOM,
+        "kind": "HeatPump",
+        "heat_pump": {
+            "max_power": float(source.get("max_power") or 0.0),
+            "cop_rated": float(source.get("cop_rated") or 3.5),
+            "cop_temp_ref": float(
+                7.0 if source.get("cop_temp_ref") is None else source["cop_temp_ref"]
+            ),
+            "min_load_fraction": float(source.get("min_load_fraction") or 0.0),
+        },
+    }
+
+
+def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
+    """Move the Living Room onto Mirra's fitted one-node model, once.
+
+    Runs only for a room on a known earlier set (placeholder, 26 September or
+    November), with a heat pump in heat mode. Anything else is marked done
+    without a change, so a later start cannot overwrite a set someone chose. A
+    room without such a heat pump is left alone and not marked, so the
+    migration can still run after the pump is set to heat mode.
+
+    Written: room ``thermal_mass`` and ``r_external``; the active snapshot's
+    ``internal_gain``, ``solar_scale`` and, per heat pump, ``power_scale`` plus
+    the pump's own model (``heat_pump`` entry); and the same pump fields in the
+    heat-source config. The previous active set goes to the front of the
+    parameter history with the pump's earlier values, so ``revert_parameters``
+    brings back both the room and the pump. Per-room controller weights are
+    not touched. Returns True when ``options`` changed.
+    """
+
+    rooms = options.get(CONF_ROOMS)
+    if not isinstance(rooms, list):
+        return False
+    done = list(options.get(MIGRATIONS_KEY) or [])
+    if LIVING_MIGRATION in done:
+        return False
+    room = next((r for r in rooms if isinstance(r, dict) and r.get("name") == LIVING_ROOM), None)
+    if room is None:
+        return False
+    pumps = [p for p in _living_heat_pumps(options) if str(p.get("hvac_mode") or "heat") == "heat"]
+    if not pumps:
+        return False
+
+    raw = options.get(CONF_ESTIMATED_PARAMS)
+    raw = raw if isinstance(raw, Mapping) else {}
+    active = _active_from_snapshot(raw)
+    active_rooms = active.get("rooms") if isinstance(active.get("rooms"), Mapping) else {}
+    snap_room = active_rooms.get(LIVING_ROOM) if isinstance(active_rooms, Mapping) else None
+    done.append(LIVING_MIGRATION)
+    options[MIGRATIONS_KEY] = done
+    known = _is_known_living_set(room) and (
+        not isinstance(snap_room, Mapping) or _is_known_living_set(snap_room)
+    )
+    if not known:
+        return True
+
+    fit = LIVING_FIT
+    active_sources = active.get("sources") if isinstance(active.get("sources"), Mapping) else {}
+    previous = dict(active)
+    previous_rooms = dict(previous.get("rooms") or {})
+    if not isinstance(snap_room, Mapping):
+        previous_rooms[LIVING_ROOM] = {
+            "thermal_mass": float(room.get("thermal_mass", PLACEHOLDER_THERMAL_MASS)),
+            "r_external": float(room.get("r_external", PLACEHOLDER_R_EXTERNAL)),
+            "internal_gain": 0.0,
+            "solar_scale": 1.0,
+            "is_estimated": False,
+        }
+    previous["rooms"] = previous_rooms
+    previous_sources = dict(active_sources)
+    new_sources = dict(active_sources)
+    for pump in pumps:
+        name = str(pump.get("name"))
+        old = active_sources.get(name)
+        old_scale = (
+            float(old.get("power_scale")) if isinstance(old, Mapping) and old.get("power_scale") is not None
+            else float(pump.get("power_scale") or 1.0)
+        )
+        previous_sources[name] = _heat_pump_entry(pump, old_scale)
+        pump["power_scale"] = float(fit["power_scale"])
+        pump.update(LIVING_HEAT_PUMP)
+        pump["hvac_mode"] = "heat"
+        new_sources[name] = _heat_pump_entry(pump, fit["power_scale"])
+    previous["sources"] = previous_sources
+
+    room["thermal_mass"] = float(fit["thermal_mass"])
+    room["r_external"] = float(fit["r_external"])
+    new_rooms = dict(active_rooms or {})
+    new_rooms[LIVING_ROOM] = {
+        "thermal_mass": float(fit["thermal_mass"]),
+        "r_external": float(fit["r_external"]),
+        "internal_gain": float(fit["internal_gain"]),
+        "solar_scale": float(fit["solar_scale"]),
+        "is_estimated": True,
+        "estimated_at": _FIT_TIME,
+        "estimation_source": str(fit["source"]),
+    }
+    new_active = {k: v for k, v in active.items() if k != "history"}
+    new_active.update(
+        {
+            "rooms": new_rooms,
+            "sources": new_sources,
+            "estimated_at": _FIT_TIME,
+            "source": "mirra-swd-692",
+        }
+    )
+    history = list(raw.get("history") or [])
+    history.insert(0, previous)
+    snapshot = dict(raw)
+    snapshot.update(
+        {
+            "active": new_active,
+            "history": history[:_MAX_PARAMETER_HISTORY],
+            "rooms": new_rooms,
+            "sources": new_sources,
+            "connections": dict(new_active.get("connections") or {}),
+            "estimated_at": _FIT_TIME,
+            "source": "mirra-swd-692",
+        }
+    )
+    options[CONF_ESTIMATED_PARAMS] = snapshot
+    _sync_explicit_history(options, active, new_active, previous)
+    return True

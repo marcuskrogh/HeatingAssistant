@@ -70,7 +70,7 @@ def electrical_w(sources: Sequence[HeatSource], u: np.ndarray) -> float:
     for j, src in enumerate(sources):
         uj = float(u[j])
         if uj >= 0.0:
-            power += float(src.elec_per_unit_heat) * uj
+            power += float(src.elec_offset_heat) + float(src.elec_per_unit_heat) * uj
         else:
             power += float(src.elec_per_unit_cool) * (-uj)
     return power

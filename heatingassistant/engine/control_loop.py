@@ -760,6 +760,9 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
                             source_cfg.get("heating_efficiency"),
                             const.DEFAULT_EFFICIENCY,
                         ),
+                        min_load_fraction=_as_float(
+                            source_cfg.get(const.CONF_SOURCE_MIN_LOAD_FRACTION), 0.0
+                        ),
                     )
                 )
             elif source_type == const.SOURCE_TYPE_GENERIC_THERMOSTAT:

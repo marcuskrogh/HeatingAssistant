@@ -134,6 +134,7 @@ CONF_SOURCE_TURN_OFF_DEADBAND = "turn_off_deadband"  # deprecated – ignored, k
 CONF_SOURCE_COOLING_COP = "cooling_cop"  # cooling COP (EER) for heat pumps in cooling mode
 CONF_SOURCE_COOLING_EFFICIENCY = "cooling_efficiency"  # fraction of max cooling capacity (0–1) used in dry/cool mode
 CONF_SOURCE_HEATING_EFFICIENCY = "heating_efficiency"  # fraction of max heating capacity (0–1) used in heat mode
+CONF_SOURCE_MIN_LOAD_FRACTION = "min_load_fraction"  # heat pump in heat mode: share of full-load heat (and electric power) at command 0, 0–0.95
 CONF_SOURCE_EMITTER_TIME_CONSTANT = "emitter_time_constant"  # s, first-order lag between commanded fraction and delivered power (Phase 1 B2)
 CONF_SOURCE_DELTA_SAT = "delta_sat"          # °C saturation offset for sigmoid setpoint mapping (GSHP / HP)
 CONF_SOURCE_MIN_POWER_FRACTION = "min_power_fraction"  # minimum modulation fraction for pellet stoves (below → off)
