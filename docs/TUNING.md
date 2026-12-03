@@ -96,6 +96,17 @@ For a roof window pitched towards the South at 30° from horizontal, use
 
 ---
 
+### Fitted Office and Erik's Room models (December 2026)
+
+On first start after this change, an Office or Erik's Room that still has the old placeholder (capacity 2.5 MJ/K, resistance 0.05 K/W) gets the one-node model fitted in Mirra; the code and the derivation are in `heatingassistant/engine/room_fits.py`. It runs once per room (marker `room_fit_migrations`), skips a room that was changed or already identified, and writes the previous values to the parameter history so the Tuning page can revert them.
+
+| Room | Capacity | Loss to outdoors | Other | Heater |
+|---|---:|---:|---|---|
+| Office | 8.0 MJ/K | 32.5 W/K | unexplained heat 511 W, solar 0 | 1300 W, scale 1.0 |
+| Erik's Room | 1.169 MJ/K | 7.15 W/K | 121.1 W/K to the Living Room, no solar, no gain | 1300 W, scale 0.806 |
+
+Erik's panel gives no heat below command 0.1 and 1300 (u - 0.1) / 0.9 W above it. The planner is linear in the command, so the scale 0.806 is the least-squares linear gain of that curve over the recorded commands; the actuation layer already idles the panel below 0.1. Erik's per-room penalties become 200 (input rate of movement), 250 and 100 (comfort band), 0 (setpoint). The plan length is the house horizon, not a per-room value.
+
 ## Automatic parameter estimation
 
 Open **Parameter estimation** in the Ingress panel, select a room, and run ML
