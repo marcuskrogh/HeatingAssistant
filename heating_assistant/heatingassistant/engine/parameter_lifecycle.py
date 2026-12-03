@@ -86,6 +86,15 @@ def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
         entity = getattr(source, "heater_entity", None)
         if entity:
             entry["heater_entity"] = str(entity)
+        if hasattr(source, "set_rated_model"):
+            # A heat pump's own model travels with its scale, so a stored set
+            # (and its revert) restores both.
+            entry["heat_pump"] = {
+                "max_power": float(getattr(source, "max_power", 0.0)),
+                "cop_rated": float(getattr(source, "cop_rated", 0.0)),
+                "cop_temp_ref": float(getattr(source, "cop_temp_ref", 0.0)),
+                "min_load_fraction": float(getattr(source, "min_load_fraction", 0.0)),
+            }
         snapshot[str(name)] = entry
     return snapshot
 
@@ -416,6 +425,7 @@ def restore_estimated_parameters(
             _scales_from_source_snapshot(sources),
             fitted_rooms=fitted_rooms,
         )
+        _apply_heat_pump_models(heat_sources, sources)
 
     connections = active.get("connections") or snapshot.get("connections") or {}
     if isinstance(connections, Mapping):
@@ -423,6 +433,29 @@ def restore_estimated_parameters(
 
     _rebuild_model(model)
     return active
+
+
+def _apply_heat_pump_models(
+    heat_sources: Sequence[Any], sources: Mapping[str, Any]
+) -> None:
+    """Apply a stored heat-pump model (rated heat, COP, minimum load) by name."""
+
+    for source in heat_sources:
+        setter = getattr(source, "set_rated_model", None)
+        entry = sources.get(str(getattr(source, "name", "")))
+        if not callable(setter) or not isinstance(entry, Mapping):
+            continue
+        model = entry.get("heat_pump")
+        if not isinstance(model, Mapping):
+            continue
+        kwargs: Dict[str, float] = {}
+        for key in ("max_power", "cop_rated", "cop_temp_ref", "min_load_fraction"):
+            try:
+                kwargs[key] = float(model[key])
+            except (KeyError, TypeError, ValueError):
+                continue
+        if kwargs:
+            setter(**kwargs)
 
 
 def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, Any]:

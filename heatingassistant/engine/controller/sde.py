@@ -450,7 +450,11 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
         G_u = np.zeros((n, m))
         for j, src in enumerate(self._sources):
             i = self._room_idx[src.room]
-            G_u[i, j] = src.thermal_power(1.0, outdoor_temp) / self._C_cap[i]
+            # Gain is the slope over the command: a minimum load adds heat at
+            # command 0 (an offset), not gain.
+            G_u[i, j] = (
+                src.thermal_power(1.0, outdoor_temp) - src.thermal_power(0.0, outdoor_temp)
+            ) / self._C_cap[i]
         return G_u
 
     def _effective_source_fraction(
@@ -880,7 +884,8 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
         """∂f_air/∂u for an unfiltered source at the current effective fraction."""
         i_cap = self._C_cap[self._src_room_idx[j]]
         if not self._src_can_cool[j]:
-            return src.thermal_power(1.0, outdoor_temp) * scale / i_cap
+            slope = src.thermal_power(1.0, outdoor_temp) - src.thermal_power(0.0, outdoor_temp)
+            return slope * scale / i_cap
         q_heat = src.thermal_power(1.0, outdoor_temp)
         q_cool = src._q_cool_const
         if q_heat > 0.0 and q_cool > 0.0:
@@ -1241,9 +1246,12 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                     if p_rated > 0.0:
                         u_eq[j] = max(0.0, min(1.0, q_req / (p_rated * scale)))
             else:
-                p_rated = src.thermal_power(1.0, outdoor_temp)
+                # Heat is q0 + slope * (scale * u); q0 is the heat at command 0
+                # (zero unless the source has a minimum load).
+                q_zero = src.thermal_power(0.0, outdoor_temp)
+                p_rated = src.thermal_power(1.0, outdoor_temp) - q_zero
                 if p_rated > 0.0:
-                    u_eq[j] = max(0.0, min(1.0, q_req / (p_rated * scale)))
+                    u_eq[j] = max(0.0, min(1.0, (q_req - q_zero) / (p_rated * scale)))
 
         return u_eq
 

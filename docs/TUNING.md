@@ -251,3 +251,50 @@ Linear solves are typically a fraction of a second. Nonlinear often uses most
 of **Max compute time** (default 60 s) on a 15 min sample. If solves hit the cap
 every cycle, raise `nmpc_max_compute_s` on Tuning, or shorten look-ahead if CPU
 is constrained.
+
+## Heat pump minimum load and the Living Room fit (3 Dec 2026)
+
+**Minimum load.** Some heat pumps cannot switch off in heat mode: the lowest
+compressor speed still delivers heat. The heat-source setting
+`min_load_fraction` (m, 0 to 0.95, default 0 = unchanged behaviour) describes
+that. With the command u between 0 and 1 the unit delivers the share
+`m + (1 - m) u` of its full-load heat, and draws the same share of its full
+electric power:
+
+    heat   = (m + (1 - m) u) * electric_max * COP(outdoor temperature) * power_scale
+    power  = (m + (1 - m) u) * electric_max            (no outdoor-temperature term)
+
+`electric_max` is `max_power / cop_rated`, and the COP falls as it gets colder
+(Carnot ratio at a 35 degC supply). The setting applies in `heat` mode only; in
+`heat_cool` and `cool` mode command 0 is idle and the setting is ignored. Both
+planners use it: the heat at command 0 is an offset in the model, the gain is
+the slope `(1 - m) * electric_max * COP`, and the outdoor-temperature forecast
+changes both over the planning horizon. The linear planner needs the
+`thermal_power(0)` offset to find the steady-state command; the energy term
+includes the draw at command 0. Actuation is unchanged: the unit's own
+controller decides compressor speed, and the planner's command still goes out as
+a setpoint offset.
+
+**Living Room one-node migration.** Mirra's fit (SWD-692, capacity fixed at
+200 MJ/K) is applied once, by the marker `living_room_one_node_2026-12-03`, to a
+Living Room still on the placeholder, the 26 September set or the November set,
+when its heat pump is in heat mode:
+
+| Quantity | Value |
+|---|---|
+| Thermal mass | 200 MJ/K (fixed; the data only fix ratios) |
+| Loss conductance | 42.11 W/K (`r_external` 0.02375 K/W) |
+| Heat fraction eta (`power_scale`) | 0.6851 |
+| Solar scale | 2.207 |
+| Internal gain | -944.4 W |
+| Pump | `min_load_fraction` 0.5, 3589 W rated heat and COP 8.5 at 15.7 degC (422 W electric at full load) |
+
+The per-room weights (200 / 250 / 100 / 0) are not touched. The previous active
+set, including the pump's earlier model, goes to the front of the parameter
+history, so **Revert** on the Tuning page brings back the room and the pump. A
+room someone has changed since is left alone and marked done.
+
+Caveats: the capacity is not identified, so the room responds very slowly
+(time constant about 1300 h); the negative internal gain and the solar scale
+above 1 compensate each other and the heat fraction, and are not physical
+values. Against held-out data the model improves on persistence by about 1 %.

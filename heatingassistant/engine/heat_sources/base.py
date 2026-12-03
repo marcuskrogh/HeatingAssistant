@@ -108,6 +108,21 @@ class HeatSource(ABC):
         caches stay consistent when ``power_scale`` is reassigned.
         """
 
+    def _load_factor(self, setpoint_fraction: float) -> float:
+        """Share of full-load heat delivered at a heating command.
+
+        Identity for every source without a minimum load (the command is the
+        share). A heat pump with ``min_load_fraction`` m overrides this with
+        ``m + (1 - m) * u``: command 0 still delivers ``m`` of full load.
+        """
+        return max(0.0, float(setpoint_fraction))
+
+    @property
+    def elec_offset_heat(self) -> float:
+        """Electrical power [W] drawn at heating command 0 (zero unless the
+        source has a minimum load that cannot be switched off)."""
+        return 0.0
+
     @abstractmethod
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
         """
@@ -148,7 +163,7 @@ class HeatSource(ABC):
         delivered wattage).
         """
         fraction = max(0.0, min(1.0, float(setpoint_fraction)))
-        return self.rated_heating_capacity(outdoor_temp) * fraction
+        return self.rated_heating_capacity(outdoor_temp) * self._load_factor(fraction)
 
     def configured_display_power(
         self, setpoint_fraction: float, outdoor_temp: float = 0.0,

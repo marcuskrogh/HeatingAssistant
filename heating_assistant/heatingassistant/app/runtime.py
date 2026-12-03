@@ -56,7 +56,10 @@ from heatingassistant.engine.room_weights import (
 )
 from heatingassistant.engine.solar_model import coerce_solar_gain_smoothing_tau_s
 from heatingassistant.engine.living_room_fit import apply_living_room_fit
-from heatingassistant.engine.room_fits import apply_office_erik_fits
+from heatingassistant.engine.room_fits import (
+    apply_living_room_one_node_fit,
+    apply_office_erik_fits,
+)
 from heatingassistant.engine.parameter_lifecycle import (
     PARAMETER_HISTORY_KEY,
     PE_FIT_RESULTS_KEY,
@@ -197,6 +200,8 @@ class HeatingRuntime(
         if apply_living_room_fit(self.options):
             save_config(self.data_dir, self.options)
         if apply_office_erik_fits(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_living_room_one_node_fit(self.options):
             save_config(self.data_dir, self.options)
         self.control_engine = ControlEngine(self.options)
         self.control_engine.restore_solar_lpf_runtime(
@@ -974,6 +979,8 @@ class HeatingRuntime(
         if apply_living_room_fit(self.options):
             save_config(self.data_dir, self.options)
         if apply_office_erik_fits(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_living_room_one_node_fit(self.options):
             save_config(self.data_dir, self.options)
         now_enabled = bool(self.options.get("system_enabled", False))
         if now_enabled and not was_enabled:

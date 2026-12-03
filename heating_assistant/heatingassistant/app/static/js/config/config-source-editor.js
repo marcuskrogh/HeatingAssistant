@@ -344,7 +344,7 @@ function cleanSource(src) {
   // Drop keys irrelevant to the chosen type/mode so stale values don't linger.
   if (!HP_TYPES.includes(out.type)) {
     ['cop_rated', 'cop_temp_ref', 'min_power', 'max_temp_offset', 'hvac_mode',
-      'cooling_cop', 'cooling_efficiency', 'heating_efficiency'].forEach((k) => delete out[k]);
+      'cooling_cop', 'cooling_efficiency', 'heating_efficiency', 'min_load_fraction'].forEach((k) => delete out[k]);
   } else {
     delete out.efficiency;
     const m = out.hvac_mode || 'heat_cool';
