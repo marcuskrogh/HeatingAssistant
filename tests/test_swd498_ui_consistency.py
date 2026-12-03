@@ -139,7 +139,7 @@ def test_calver_and_cache_bust_for_ui_tokens() -> None:
     changelog = (ROOT / "heating_assistant" / "CHANGELOG.md").read_text(encoding="utf-8")
     index = (STATIC / "index.html").read_text(encoding="utf-8")
     dashboard = (STATIC / "industrial-dashboard.js").read_text(encoding="utf-8")
-    assert '__version__ = "2026.12.1"' in init
+    assert '__version__ = "2026.12.2"' in init
     assert "# 2026.09.10" in changelog
     assert "industrial-dashboard.js?v=175" in index
     assert "return '175'" in dashboard

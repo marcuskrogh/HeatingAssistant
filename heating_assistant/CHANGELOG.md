@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.2
+
+- The Office and Erik's Room get the one-node models fitted in Mirra, in place of the old placeholder (capacity 2.5 MJ/K, resistance 0.05 K/W). The Office is 8.0 MJ/K and 32.5 W/K with 511 W of unexplained heat; Erik's Room is 1.169 MJ/K, 7.15 W/K to outdoors and 121.1 W/K to the Living Room, with a 1300 W panel at scale 0.806. Erik's room also gets its own controller penalties (input rate of movement 200, comfort-band 250 and 100, setpoint 0). A room already changed or identified is left alone; the previous values go to the parameter history (PR #742).
+
 # 2026.12.1
 
 - Each room can set its own input rate of movement penalty, comfort-band violation penalty and its linear term, and setpoint deviation penalty. The input rate of movement penalty is the old smoothing weight (the Tuning label was "Output smoothing"); a stored smoothing_weight is copied to the new name automatically. A room with no value keeps the house value, so behaviour is unchanged until a room value is set (PR #740).
