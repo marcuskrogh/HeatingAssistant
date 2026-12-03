@@ -163,12 +163,12 @@ every cycle.
 |-----------|-----------|---------|--------|
 | **Planner** | `mpc_mode` | `nmpc` | `linear` (QP, lower compute, linearisation error) or `nmpc` (nonlinear program, same sample grid) |
 | **Comfort offset** | `comfort_offset` | `2.0 °C` | Half-width of the soft comfort band around the setpoint |
-| **Tracking weight** | `tracking_weight` | `0` | Linear only — setpoint pull inside the band; `0` = band-only |
-| **Energy weight** | `energy_weight` | `0.01` | Linear only — penalises heater output |
+| **Setpoint deviation penalty** | `tracking_weight` | `0` | Linear planner only — quadratic penalty on the gap between room temperature and the setpoint, including inside the band; `0` = stay inside the band only. Per room; a room with no value uses the house number |
+| **Heater-effort penalty** | `energy_weight` | `0.01` | Linear planner only — penalises heater output. One house-wide number |
 | **Price sensitivity** | `energy_price_weight` | `1.0` | Scales electricity-price cost when a price sensor is configured |
-| **Output smoothing** | `smoothing_weight` | `0.1` | Penalises changing heater output step-to-step — raise to damp oscillations |
-| **Comfort-band penalty** | `soft_constraint_weight` | `10` | Penalty for leaving the comfort zone |
-| **Outside-band linear penalty** | `soft_constraint_linear_weight` | `0` | Linear-only extra comfort-band term (`0` = disabled) |
+| **Input rate of movement penalty** | `input_rate_of_movement_penalty` | `0.1` | Quadratic penalty on how much a heater command changes from one step to the next. Per room; a room with no value uses the house number. A stored `smoothing_weight` is copied to this key on startup |
+| **Comfort-band violation penalty** | `soft_constraint_weight` | `1000` | Quadratic penalty for leaving the comfort band. Per room; a room with no value uses the house number |
+| **Comfort-band violation linear penalty** | `soft_constraint_linear_weight` | `0` | Extra penalty that grows in proportion to how far the room is outside the band (`0` = off). The nonlinear planner does not use this term. Per room; a room with no value uses the house number |
 | **End-of-horizon weight** | `terminal_weight` | `100` | Linear only — end-of-plan tracking multiplier |
 | **Sample interval** | `update_interval` | `900 s` | How often heater commands are applied (both planners) |
 | **Look-ahead** | `horizon` / `nmpc_horizon_h` | `36 h` | How far the plan covers |
@@ -185,8 +185,10 @@ causes and fixes:
 overshoots then cuts off, repeating the cycle. Increase **Look-ahead** if you have
 shortened it below roughly 2 h.
 
-**Smoothing weight too low** — The controller can swing output between 0 and 1 each
-step. Increase `smoothing_weight` (try `0.5` → `1.0` → `2.0`).
+**Input rate of movement penalty too low** — The controller can swing a heater
+command between 0 and 1 each step. Increase `input_rate_of_movement_penalty`
+(try `0.5` → `1.0` → `2.0`). Set it on one room when only that room's heater
+should move more slowly.
 
 **Energy weight too high** — Minimum heating causes cool-down, then full-power bursts
 and overshoot. Reduce `energy_weight` (e.g. toward `0.005`).
@@ -201,8 +203,9 @@ manual values from the tables above.
    forecast tracks the oscillation, tune controller weights; if the forecast is
    smooth but the room oscillates, fix thermal parameters first.
 
-2. Increase `smoothing_weight` in steps (`0.5`, `1.0`, `2.0`). Allow one to two
-   hours per change.
+2. Increase `input_rate_of_movement_penalty` in steps (`0.5`, `1.0`, `2.0`).
+   Allow one to two hours per change. Use the room row on Tuning when only one
+   room should change.
 
 3. If needed, increase `horizon` (when it was shortened).
 
@@ -212,20 +215,20 @@ manual values from the tables above.
 
 ### Heat pump short-cycling
 
-Heat pumps suffer from rapid on/off commands. Increase `smoothing_weight` (starting
-around `0.5`) and ensure `horizon` is long enough that the planner does not need
-aggressive last-minute corrections.
+Heat pumps suffer from rapid on/off commands. Increase the input rate of movement
+penalty (starting around `0.5`) and ensure `horizon` is long enough that the planner
+does not need aggressive last-minute corrections.
 
 ### Quick reference
 
 | Symptom | Primary fix | Secondary fix |
 |---------|-------------|---------------|
 | MPC trajectory does not reach setpoint | ↑ `terminal_weight` (200 → 500) | ↑ `horizon` |
-| Oscillating temperature | ↑ `smoothing_weight` (0.5 → 2.0) | ↑ `horizon` |
+| Oscillating temperature | ↑ input rate of movement penalty (0.5 → 2.0) | ↑ `horizon` |
 | Heater runs at 100 % then cuts off | ↓ `energy_weight` | ↑ `horizon` |
 | Room never quite reaches setpoint | ↑ `terminal_weight` | ↓ `energy_weight` |
-| Heat pump compressor short-cycling | ↑ `smoothing_weight` | ↑ `horizon` |
-| Sluggish response | ↓ `energy_weight` or ↓ `smoothing_weight` | — |
+| Heat pump compressor short-cycling | ↑ input rate of movement penalty | ↑ `horizon` |
+| Sluggish response | ↓ `energy_weight` or ↓ input rate of movement penalty | — |
 | Slow drift despite smooth tracking | Correct `r_external` / `thermal_mass` | Re-estimate |
 
 ### Monitoring performance

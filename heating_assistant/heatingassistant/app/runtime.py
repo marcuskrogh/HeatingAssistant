@@ -47,6 +47,13 @@ from heatingassistant.engine.electricity_price import (
 )
 from heatingassistant.engine.history.store import IdentificationHistoryStore
 from heatingassistant.engine.naming import room_slug
+from heatingassistant.engine.room_weights import (
+    apply_room_controller_weights,
+    configured_rate_penalty,
+    migrate_stored_rate_penalty,
+    normalize_rate_penalty_overrides,
+    room_controller_weight_snapshot,
+)
 from heatingassistant.engine.solar_model import coerce_solar_gain_smoothing_tau_s
 from heatingassistant.engine.living_room_fit import apply_living_room_fit
 from heatingassistant.engine.parameter_lifecycle import (
@@ -143,6 +150,7 @@ class HeatingRuntime(
     ) -> None:
         self.data_dir = Path(data_dir)
         self.options = dict(options) if options is not None else load_config(self.data_dir)
+        migrate_stored_rate_penalty(self.options)
         self.state = load_state(self.data_dir)
         self.instance_id = str(self.options.get("instance_id") or "default")
         self.dataset_store = DatasetStore(self.data_dir, entry_id=self.instance_id)
@@ -959,6 +967,7 @@ class HeatingRuntime(
         reject_negative_p_gating_knobs(updates)
         was_enabled = bool(self.options.get("system_enabled", False))
         self.options = {**self.options, **dict(updates)}
+        migrate_stored_rate_penalty(self.options)
         if apply_living_room_fit(self.options):
             save_config(self.data_dir, self.options)
         now_enabled = bool(self.options.get("system_enabled", False))
@@ -1063,6 +1072,8 @@ class HeatingRuntime(
                     raise ValueError("heat_sources must be a list")
                 return {"config": await self.update_config({"heat_sources": sources})}
             if service in {"update_system_config", "update_system_params", "update_controller_tuning"}:
+                if service == "update_controller_tuning":
+                    payload = self._controller_tuning_payload(payload)
                 return {"config": await self.update_config(payload)}
             if service == "set_system_enabled":
                 return {"config": await self.update_config({"system_enabled": bool(payload.get("enabled"))})}
@@ -1263,7 +1274,7 @@ class HeatingRuntime(
             "energy_price_weight": float(
                 self.options.get("energy_price_weight", const.DEFAULT_ENERGY_PRICE_WEIGHT)
             ),
-            "smoothing_weight": float(self.options.get("smoothing_weight", 0.05)),
+            "input_rate_of_movement_penalty": configured_rate_penalty(self.options, 0.05),
             "soft_constraint_weight": float(self.options.get("soft_constraint_weight", 10.0)),
             "soft_constraint_linear_weight": float(
                 self.options.get("soft_constraint_linear_weight", 0.0)
@@ -1304,6 +1315,7 @@ class HeatingRuntime(
             ),
             "room_schedules": self.schedules(),
             "room_comfort_offsets": self._room_comfort_offsets(),
+            "room_controller_weights": room_controller_weight_snapshot(self._rooms()),
             "room_enabled": self._room_enabled_map(),
             "room_active": self._room_enabled_map(),
             "system_enabled": bool(self.options.get("system_enabled", False)),
@@ -2361,6 +2373,19 @@ class HeatingRuntime(
             "trajectory": trajectory,
             "disabled_sources": disabled_sources,
         }
+
+    def _controller_tuning_payload(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """House penalties plus per-room overrides from the Tuning panel.
+
+        A null room penalty is removed so that room inherits the house value.
+        The legacy ``smoothing_weight`` key is renamed before it is stored.
+        """
+
+        data = normalize_rate_penalty_overrides(payload)
+        room_weights = data.pop("room_controller_weights", None)
+        if room_weights is not None:
+            data["rooms"] = apply_room_controller_weights(self._rooms(), room_weights)
+        return data
 
     async def _update_room_value(
         self, payload: Mapping[str, Any], field: str

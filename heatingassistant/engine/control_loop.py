@@ -18,6 +18,7 @@ from .control_engine_preview import (  # noqa: F401
 )
 from .heat_sources import ElectricHeater, GenericThermostat, HeatPump, HeatSource
 from .nmpc_timing import persist_sample_timing, timing_from_options
+from .room_weights import weight_from_room_config
 from .thermal_model import HouseModel, Room, RoomConnection, Window
 
 _LOGGER = logging.getLogger(__name__)
@@ -688,6 +689,18 @@ def _build_house_model(rooms_cfg: list[Mapping[str, Any]]) -> HouseModel:
                     room_cfg.get("comfort_offset"), const.DEFAULT_COMFORT_OFFSET
                 ),
                 temperature=_as_float(room_cfg.get("temperature"), const.DEFAULT_SETPOINT),
+                input_rate_of_movement_penalty=weight_from_room_config(
+                    room_cfg, const.CONF_INPUT_RATE_OF_MOVEMENT_PENALTY
+                ),
+                soft_constraint_weight=weight_from_room_config(
+                    room_cfg, const.CONF_SOFT_CONSTRAINT_WEIGHT
+                ),
+                soft_constraint_linear_weight=weight_from_room_config(
+                    room_cfg, const.CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT
+                ),
+                tracking_weight=weight_from_room_config(
+                    room_cfg, const.CONF_TRACKING_WEIGHT
+                ),
                 solar_exposure_aperture=aperture,
                 solar_facing=facing,
             )

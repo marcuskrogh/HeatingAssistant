@@ -354,3 +354,33 @@
   color: var(--accent);
   background: rgba(79, 195, 247, 0.1);
 }
+
+.room-weight-card {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.room-weight-card__name {
+  margin-bottom: 12px;
+  font-size: var(--type-ui);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.room-weight-card__field {
+  margin-bottom: 12px;
+}
+
+.room-weight-card__inherit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--text-dim);
+  font-size: var(--type-kicker);
+}
+
+.room-weight-card__note {
+  line-height: 1.4;
+}

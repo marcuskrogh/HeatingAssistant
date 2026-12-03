@@ -141,5 +141,5 @@ def test_calver_and_cache_bust_for_ui_tokens() -> None:
     dashboard = (STATIC / "industrial-dashboard.js").read_text(encoding="utf-8")
     assert '__version__ = "2026.12.0"' in init
     assert "# 2026.09.10" in changelog
-    assert "industrial-dashboard.js?v=174" in index
-    assert "return '174'" in dashboard
+    assert "industrial-dashboard.js?v=175" in index
+    assert "return '175'" in dashboard
