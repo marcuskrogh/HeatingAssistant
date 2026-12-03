@@ -94,6 +94,7 @@ def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
                 "cop_rated": float(getattr(source, "cop_rated", 0.0)),
                 "cop_temp_ref": float(getattr(source, "cop_temp_ref", 0.0)),
                 "min_load_fraction": float(getattr(source, "min_load_fraction", 0.0)),
+                "hvac_mode": str(getattr(source, "hvac_mode", "") or "heat"),
             }
         snapshot[str(name)] = entry
     return snapshot
@@ -448,12 +449,15 @@ def _apply_heat_pump_models(
         model = entry.get("heat_pump")
         if not isinstance(model, Mapping):
             continue
-        kwargs: Dict[str, float] = {}
+        kwargs: Dict[str, Any] = {}
         for key in ("max_power", "cop_rated", "cop_temp_ref", "min_load_fraction"):
             try:
                 kwargs[key] = float(model[key])
             except (KeyError, TypeError, ValueError):
                 continue
+        mode = model.get("hvac_mode")
+        if isinstance(mode, str) and mode.strip():
+            kwargs["hvac_mode"] = mode.strip()
         if kwargs:
             setter(**kwargs)
 

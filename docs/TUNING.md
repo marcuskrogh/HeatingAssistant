@@ -265,8 +265,7 @@ electric power:
     power  = (m + (1 - m) u) * electric_max            (no outdoor-temperature term)
 
 `electric_max` is `max_power / cop_rated`, and the COP falls as it gets colder
-(Carnot ratio at a 35 degC supply). The setting applies in `heat` mode only; in
-`heat_cool` and `cool` mode command 0 is idle and the setting is ignored. Both
+(Carnot ratio at a 35 degC supply). The setting applies whenever the pump is heating, including in `heat_cool` mode, so the living-room unit can keep heat-and-cool. In `cool` mode there is no heating and the setting is ignored. Both
 planners use it: the heat at command 0 is an offset in the model, the gain is
 the slope `(1 - m) * electric_max * COP`, and the outdoor-temperature forecast
 changes both over the planning horizon. The linear planner needs the
@@ -278,7 +277,7 @@ a setpoint offset.
 **Living Room one-node migration.** Mirra's fit (SWD-692, capacity fixed at
 200 MJ/K) is applied once, by the marker `living_room_one_node_2026-12-03`, to a
 Living Room still on the placeholder, the 26 September set or the November set,
-when its heat pump is in heat mode:
+when its heat pump is in heat or heat-and-cool mode (the mode is left unchanged):
 
 | Quantity | Value |
 |---|---|

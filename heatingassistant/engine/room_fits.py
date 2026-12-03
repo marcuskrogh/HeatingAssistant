@@ -149,10 +149,15 @@ LIVING_HEAT_PUMP: dict[str, float] = {
 }
 
 #: Living-room parameter sets that this migration replaces: the placeholder,
-#: the 26 September fit and the November fit (``living_room_fit``).
+#: the 26 September fit, the November fit (``living_room_fit``), and the stock
+#: ``Large room`` configuration preset (capacity 9 MJ/K, resistance 0.05 K/W).
+#: ``apply_living_room_fit`` writes only the estimated-parameter snapshot, so a
+#: house that had the November fit applied can still have this preset in the
+#: room config. That is the live Farum living room as read on 3 Dec 2026.
 _NOVEMBER_THERMAL_MASS = 13_293_529.96
 _NOVEMBER_R_EXTERNAL = 0.009081036
 _SEPTEMBER_BOUNDS = (2.4e8, 3.2e8, 250.0, 320.0)
+LARGE_ROOM_THERMAL_MASS = 9_000_000.0
 
 
 def _close(value: Any, target: float, rel: float = 1e-6) -> bool:
@@ -330,9 +335,18 @@ def apply_office_erik_fits(options: MutableMapping[str, Any]) -> bool:
 
 
 def _is_known_living_set(room: Mapping[str, Any]) -> bool:
-    """True for the placeholder, the 26 September set or the November set."""
+    """True for a set this migration is allowed to replace.
+
+    That is the placeholder, the stock Large-room preset (9 MJ/K and 0.05 K/W),
+    the 26 September set, or the November set. The Large-room resistance equals
+    the placeholder resistance; only the capacity distinguishes them.
+    """
 
     if _is_placeholder(room):
+        return True
+    if _close(room.get("thermal_mass"), LARGE_ROOM_THERMAL_MASS) and _close(
+        room.get("r_external"), PLACEHOLDER_R_EXTERNAL
+    ):
         return True
     if _close(room.get("thermal_mass"), _NOVEMBER_THERMAL_MASS, 0.01) and _close(
         room.get("r_external"), _NOVEMBER_R_EXTERNAL, 0.01
@@ -376,6 +390,7 @@ def _heat_pump_entry(source: Mapping[str, Any], scale: float) -> dict[str, Any]:
                 7.0 if source.get("cop_temp_ref") is None else source["cop_temp_ref"]
             ),
             "min_load_fraction": float(source.get("min_load_fraction") or 0.0),
+            "hvac_mode": str(source.get("hvac_mode") or "heat"),
         },
     }
 
@@ -383,11 +398,15 @@ def _heat_pump_entry(source: Mapping[str, Any], scale: float) -> dict[str, Any]:
 def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
     """Move the Living Room onto Mirra's fitted one-node model, once.
 
-    Runs only for a room on a known earlier set (placeholder, 26 September or
-    November), with a heat pump in heat mode. Anything else is marked done
-    without a change, so a later start cannot overwrite a set someone chose. A
-    room without such a heat pump is left alone and not marked, so the
-    migration can still run after the pump is set to heat mode.
+    Runs only for a room on a known earlier set (placeholder, Large-room
+    preset, 26 September or November), with a heat pump in ``heat`` or
+    ``heat_cool`` mode. The pump's ``hvac_mode`` is left as it is: Marcus
+    chose to keep the living-room unit in heat-and-cool. The minimum load
+    and the outdoor-temperature COP apply whenever the pump is heating.
+    Anything else is marked done without a change, so a later start cannot
+    overwrite a set someone chose, and a start that was already marked done
+    is not run again. A room whose pump is cool-only, or that has no heat
+    pump, is left alone and not marked, so the migration can still run later.
 
     Written: room ``thermal_mass`` and ``r_external``; the active snapshot's
     ``internal_gain``, ``solar_scale`` and, per heat pump, ``power_scale`` plus
@@ -407,7 +426,11 @@ def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
     room = next((r for r in rooms if isinstance(r, dict) and r.get("name") == LIVING_ROOM), None)
     if room is None:
         return False
-    pumps = [p for p in _living_heat_pumps(options) if str(p.get("hvac_mode") or "heat") == "heat"]
+    pumps = [
+        p
+        for p in _living_heat_pumps(options)
+        if str(p.get("hvac_mode") or "heat") in ("heat", "heat_cool")
+    ]
     if not pumps:
         return False
 
@@ -449,7 +472,6 @@ def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
         previous_sources[name] = _heat_pump_entry(pump, old_scale)
         pump["power_scale"] = float(fit["power_scale"])
         pump.update(LIVING_HEAT_PUMP)
-        pump["hvac_mode"] = "heat"
         new_sources[name] = _heat_pump_entry(pump, fit["power_scale"])
     previous["sources"] = previous_sources
 

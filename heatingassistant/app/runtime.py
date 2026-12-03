@@ -1773,7 +1773,9 @@ class HeatingRuntime(
         option credentials) the old failure is stale: Supervisor answers
         ``HTTP 400: Service not enabled`` for a moment while Core or Mosquitto
         restarts, the retry loop stops once connected, and nothing ever clears
-        the process-wide error, so /api/health stayed at ``warning``.
+        the process-wide error. ``system_health`` (the /api/health payload) must
+        use this filter, not the raw error: a connected session never gets a
+        reconnect event that would clear it, so the stale note would remain.
         """
 
         error = get_last_discovery_error()
@@ -1894,7 +1896,7 @@ class HeatingRuntime(
         return evaluate_system_health(
             mqtt_connected=self._mqtt_connected(),
             mqtt_last_error=self._mqtt_last_error(),
-            mqtt_discovery_error=get_last_discovery_error(),
+            mqtt_discovery_error=self._mqtt_discovery_error_for_health(),
             api_reachable=True,
             tag_statuses={
                 tag: status

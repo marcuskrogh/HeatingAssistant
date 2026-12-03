@@ -887,6 +887,8 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             slope = src.thermal_power(1.0, outdoor_temp) - src.thermal_power(0.0, outdoor_temp)
             return slope * scale / i_cap
         q_heat = src.thermal_power(1.0, outdoor_temp)
+        q_heat_zero = src.thermal_power(0.0, outdoor_temp)
+        heat_slope = q_heat - q_heat_zero
         q_cool = src._q_cool_const
         if q_heat > 0.0 and q_cool > 0.0:
             # Piecewise-linear curve φ(u) = q_heat·u (u ≥ 0) /
@@ -899,9 +901,9 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             _KINK_BLEND = 0.025
             if abs(eff_u) < _KINK_BLEND:
                 t_blend = eff_u / _KINK_BLEND  # in (−1, 1)
-                slope = 0.5 * ((1.0 + t_blend) * q_heat + (1.0 - t_blend) * q_cool)
+                slope = 0.5 * ((1.0 + t_blend) * heat_slope + (1.0 - t_blend) * q_cool)
             elif eff_u > 0.0:
-                slope = q_heat
+                slope = heat_slope
             else:
                 slope = q_cool
             return slope * scale / i_cap
@@ -1231,14 +1233,19 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
 
             if self._src_can_cool[j]:
                 q_heat = src.thermal_power(1.0, outdoor_temp)
+                q_zero = src.thermal_power(0.0, outdoor_temp)
                 q_cool = src._q_cool_const
                 if q_heat > 0.0 and q_cool > 0.0:
-                    # Invert the piecewise-linear curve: heating (q_req ≥ 0) uses
-                    # the q_heat slope, cooling (q_req < 0) uses the q_cool slope.
-                    if q_req >= 0.0:
-                        eff_u_eq = q_req / q_heat
-                    else:
+                    # Invert the affine heating map (a minimum load is heat at
+                    # command 0) and the linear cooling map. Heat between 0 and
+                    # the floor clips to command 0; it does not jump into cooling.
+                    if q_req >= q_zero:
+                        slope = q_heat - q_zero
+                        eff_u_eq = 0.0 if slope <= 0.0 else (q_req - q_zero) / slope
+                    elif q_req < 0.0:
                         eff_u_eq = q_req / q_cool
+                    else:
+                        eff_u_eq = 0.0
                     u_eq[j] = max(-1.0, min(1.0, eff_u_eq / scale))
                 else:
                     # Degenerate: fall back to linear inverse.
