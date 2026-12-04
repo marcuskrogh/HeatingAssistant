@@ -4,6 +4,15 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.5
+
+- Heaters have no scaling term any more (`power_scale` is removed for every heat source). A stored value is dropped on load. Parameter estimation no longer fits a heater scale; a mismatch is carried by the room parameters.
+- The Living Room heat pump is re-fitted to the electricity meter (8 Nov to 1 Dec): 2340 W heat cap, COP 5.86 at 7 °C, minimum load 0.72, draw rising 8.1 % per degree colder. The room is re-balanced to match: 146.45 W/K loss, 82.7 W internal gain, solar scale 2.207, capacity 200 MJ/K. The pump mode is not changed.
+- Erik's Room drops its 0.806 panel scale. The room carries it instead: capacity 1.450 MJ/K, 8.88 W/K to outdoors and 150.3 W/K to the Living Room, with the same fit error. The Office was already unscaled and is unchanged.
+- One Revert entry in the parameter history holds the previous Living Room, pump and Erik's Room values.
+- The planner's energy cost uses the heat pump's draw at the forecast outdoor temperature. The heat-pump editor shows the draw coefficient.
+- The forecast reports per-step heat capacity, electrical power and COP for the heat pump.
+
 # 2026.12.4
 
 - The Living Room one-node migration now recognises the stock Large-room configuration (capacity 9 MJ/K, resistance 0.05 K/W) and runs while the heat pump is in heat-and-cool, without changing that mode. The minimum load and the outdoor-temperature coefficient of performance apply whenever the pump is heating. The previous values go to the parameter history so the change can be reverted (PR #747).
