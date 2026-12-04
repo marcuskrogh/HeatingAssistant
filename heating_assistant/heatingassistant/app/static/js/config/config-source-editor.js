@@ -154,6 +154,7 @@ function renderSourceEditor(container, connection, hass, idxParam) {
           const heatAdv = advancedSubsection(heatCard, 'Advanced');
           heatAdv.appendChild(paramGrid(
             numberField(src, 'cop_temp_ref', 'COP reference temp', { step: 1, unit: '°C', hint: 'Outdoor temp the rated COP is measured at (datasheet point, e.g. 7 °C).' }),
+            numberField(src, 'elec_temp_coeff', 'Draw vs outdoor temp (1/K)', { step: 0.005, min: 0 }),
             numberField(src, 'max_temp_offset', 'Max temp offset', { step: 0.5, unit: '°C', min: 0, hint: 'Setpoint offset at full power.' }),
           ));
           dynamic.appendChild(heatCard);
@@ -344,7 +345,8 @@ function cleanSource(src) {
   // Drop keys irrelevant to the chosen type/mode so stale values don't linger.
   if (!HP_TYPES.includes(out.type)) {
     ['cop_rated', 'cop_temp_ref', 'min_power', 'max_temp_offset', 'hvac_mode',
-      'cooling_cop', 'cooling_efficiency', 'heating_efficiency', 'min_load_fraction'].forEach((k) => delete out[k]);
+      'cooling_cop', 'cooling_efficiency', 'heating_efficiency', 'min_load_fraction',
+      'elec_temp_coeff'].forEach((k) => delete out[k]);
   } else {
     delete out.efficiency;
     const m = out.hvac_mode || 'heat_cool';
@@ -355,8 +357,13 @@ function cleanSource(src) {
       ['cooling_cop', 'cooling_efficiency'].forEach((k) => delete out[k]);
     }
     // GSHP has no outdoor-temp COP correction, so cop_temp_ref is unused.
-    if (out.type === 'ground_source_heat_pump') delete out.cop_temp_ref;
+    if (out.type === 'ground_source_heat_pump') {
+      delete out.cop_temp_ref;
+      delete out.elec_temp_coeff;
+    }
   }
+  // Heat sources have no power scale (removed); drop any stored value.
+  delete out.power_scale;
   // Strip type-specific keys that don't belong to other types.
   if (out.type !== 'pellet_stove') delete out.min_power_fraction;
   if (out.type !== 'electric_storage_heater') {

@@ -304,7 +304,10 @@ def test_live_shapes_survive_a_room_temperature_update(tmp_path: Path) -> None:
         assert price_attrs["forecast"][0]["start"].startswith("2026-11-16T00:00:00")
         assert "raw_tomorrow" not in price_attrs
         assert runtime.control_engine.heat_sources[0].name == "Living Room Heater"
-        assert runtime.control_engine.heat_sources[0].configured_power_scale == pytest.approx(0.15)
+        # Stored heater scales are dropped on load.
+        assert not hasattr(runtime.control_engine.heat_sources[0], "configured_power_scale")
+        assert "power_scale" not in runtime.options["heat_sources"][0]
+        assert runtime.options["estimated_params"]["active"]["sources"]["Heat pump"] == {}
 
         asyncio.run(_tick(runtime))
     finally:

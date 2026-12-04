@@ -405,8 +405,8 @@ class HeatingMPCController:
         # ── Price-aware cost term ────────────────────────────────────────
         self._energy_price_weight: float = float(energy_price_weight)
         self._dt_h: float = self._dt / 3600.0
-        # Electrical draw per unit of u for each source (recomputed from
-        # current power_scale so estimation updates are reflected).
+        # Electrical draw per unit of u for each source at the reference
+        # outdoor temperature (scaled per solve by ``_elec_heat_at``).
         self._elec_heat: np.ndarray = np.array(
             [src.elec_per_unit_heat for src in heat_sources], dtype=float
         )
@@ -984,6 +984,28 @@ class HeatingMPCController:
             wind_seq = wind_seq + [float(wind_seq[-1])] * (n - len(wind_seq))
         return [float(v) for v in wind_seq[:n]]
 
+    def _elec_heat_at(self, d: Any) -> np.ndarray:
+        """Heating draw per unit command at the outdoor temperature in ``d``.
+
+        Heat pumps with ``elec_temp_coeff`` draw more when it is colder; other
+        sources keep their flat draw.
+        """
+        base = np.asarray(self._elec_heat, dtype=float)
+        try:
+            outdoor = float(np.asarray(d, dtype=float).reshape(-1)[0])
+        except (TypeError, ValueError, IndexError):
+            return base
+        if not np.isfinite(outdoor):
+            return base
+        factors = np.ones_like(base)
+        for j, src in enumerate(self._sources):
+            factor = getattr(src, "elec_temp_factor", None)
+            if callable(factor):
+                value = float(factor(outdoor))
+                if np.isfinite(value):
+                    factors[j] = value
+        return base * factors
+
     def _heating_schedule_from_u(
         self,
         U_abs: np.ndarray,
@@ -1544,7 +1566,7 @@ class HeatingMPCController:
             u_min_seq=u_min_seq,
             u_max_seq=u_max_seq,
             price_seq=price_seq_np,
-            elec_heat=self._elec_heat,
+            elec_heat=self._elec_heat_at(d),
             elec_cool=self._elec_cool,
             bid_mask=self._bid_mask,
             price_weight=self._energy_price_weight,

@@ -298,7 +298,6 @@ def test_planned_power_uses_the_unscaled_heat_pump_model() -> None:
         "Living Room",
         max_power=4000.0,
         hvac_mode="heat",
-        power_scale=0.15,
     )
     ctrl = HeatingMPCController(
         HouseModel([room]),

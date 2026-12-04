@@ -48,19 +48,18 @@ def test_pe_series_heat_pump_full_heat_still_uses_heating_capacity():
     )
 
 
-def test_pe_series_heat_pump_cooling_uses_configured_capacity_not_power_scale():
+def test_pe_series_heat_pump_cooling_uses_configured_capacity():
     hp = HeatPump(
         "hp",
         "living_room",
         max_power=7000.0,
         cop_rated=3.5,
         cooling_cop=2.5,
-        power_scale=0.5,
     )
     series = identification_aux_series([_record(-1.0)], [hp], "living_room")
     value = series["heating_power"][0]["value"]
     assert value == pytest.approx(-hp.rated_cooling_power)
-    # A heat pump is never scaled, so the plant gives the same cooling.
+    # No heater scale, so the plant gives the same cooling.
     assert value == pytest.approx(hp.cooling_power(outdoor_temp=20.0))
 
 
@@ -73,7 +72,6 @@ def test_pe_series_follows_configured_model_map_not_a_power_cap():
         max_power=6300.0,
         cop_rated=3.5,
         cooling_cop=2.5,
-        power_scale=2.0,
     )
     outdoor = 20.0
     half = identification_aux_series([_record(0.5, outdoor=outdoor)], [hp], "living_room")
@@ -88,20 +86,18 @@ def test_pe_series_follows_configured_model_map_not_a_power_cap():
     assert full_w == pytest.approx(hp.rated_heating_capacity(outdoor))
     assert full_w <= 6300.0
     scaled_half = hp.smooth_thermal_power(0.5, outdoor)
-    assert half_w == pytest.approx(scaled_half)  # power_scale is inert
+    assert half_w == pytest.approx(scaled_half)
     assert cool_w == pytest.approx(-0.5 * hp.rated_cooling_power)
     assert cool_w == pytest.approx(hp.smooth_thermal_power(-0.5, outdoor))
 
 
-def test_pe_series_electric_heater_ignores_power_scale():
-    heater = ElectricHeater("h", "living_room", 2000.0, power_scale=3.0)
+def test_pe_series_electric_heater_is_linear_in_command():
+    heater = ElectricHeater("h", "living_room", 2000.0)
     half = identification_aux_series([_record(0.5)], [heater], "living_room")
     full = identification_aux_series([_record(1.0)], [heater], "living_room")
     assert half["heating_power"][0]["value"] == pytest.approx(1000.0)
     assert full["heating_power"][0]["value"] == pytest.approx(2000.0)
-    assert half["heating_power"][0]["value"] != pytest.approx(
-        min(heater.thermal_power(0.5), 2000.0)
-    )
+    assert half["heating_power"][0]["value"] == pytest.approx(heater.thermal_power(0.5))
 
 
 def test_pe_series_heat_pump_partial_cool_scales_cooling_capacity():
@@ -125,7 +121,6 @@ def test_pe_series_heat_only_matches_room_display_entry():
         max_power=6300.0,
         cop_rated=3.5,
         hvac_mode="heat",
-        power_scale=2.0,
     )
     series = identification_aux_series(
         [_record(0.4, outdoor=7.0)], [hp], "living_room",
@@ -158,7 +153,6 @@ def test_pe_series_cooling_capable_does_not_fall_back_to_heating_gain():
         room="living_room",
         can_cool=True,
         max_power=7000.0,
-        power_scale=1.0,
         smooth_thermal_power=lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")),
         thermal_power=lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")),
     )

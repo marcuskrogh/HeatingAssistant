@@ -40,5 +40,5 @@ def test_panel_entry_cache_bust_matches_dashboard_fallback() -> None:
     for static in _TREES:
         index = _read(static, "index.html")
         dashboard = _read(static, "industrial-dashboard.js")
-        assert "industrial-dashboard.js?v=175" in index
-        assert "return '175'" in dashboard
+        assert "industrial-dashboard.js?v=176" in index
+        assert "return '176'" in dashboard

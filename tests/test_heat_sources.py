@@ -280,11 +280,11 @@ class TestHeatPump:
         # And should equal -(electric_max × cooling_cop)
         assert cooling == pytest.approx(-(6600.0 / 3.5) * 2.5, rel=1e-3)
 
-    def test_cooling_power_ignores_power_scale(self):
-        """A heat pump is never scaled: plant and display cooling agree."""
+    def test_cooling_power_matches_display(self):
+        """Plant and display cooling agree."""
         hp = HeatPump(
             "hp1", "living_room", max_power=5000.0,
-            cooling_cop=2.5, power_scale=0.5,
+            cooling_cop=2.5,
         )
         cooling = hp.cooling_power(outdoor_temp=20.0)
         assert cooling == pytest.approx(-(5000.0 / 3.5) * 2.5, rel=1e-3)
@@ -495,21 +495,6 @@ class TestHeatPump:
                 f"thermal_power exceeded max_power at {t_out} °C: {power} W"
             )
 
-    def test_thermal_power_never_exceeds_max_power_with_power_scale(self):
-        """power_scale shifts both the base and the ceiling proportionally."""
-        max_power = 6000.0
-        scale = 1.3
-        hp = HeatPump(
-            "hp1", "living_room", max_power=max_power,
-            cop_rated=3.5, cop_temp_ref=7.0, power_scale=scale,
-        )
-        ceiling = max_power * scale
-        for t_out in range(-10, 25):
-            power = hp.thermal_power(1.0, outdoor_temp=float(t_out))
-            assert power <= ceiling + 1e-9, (
-                f"thermal_power exceeded ceiling at {t_out} °C: {power} W"
-            )
-
     def test_smooth_thermal_power_never_exceeds_max_power_at_warm_outdoor_temp(self):
         """smooth_thermal_power must also respect the max_power ceiling."""
         hp = HeatPump(
@@ -547,11 +532,11 @@ class TestHeatPump:
         power = hp.thermal_power(1.0, outdoor_temp=7.0)
         assert power == pytest.approx(6000.0, rel=0.02)
 
-    def test_rated_heating_capacity_ignores_power_scale(self):
-        """Plant, bound and display share one scale: power_scale is inert."""
+    def test_rated_heating_capacity_matches_plant_and_display(self):
+        """Plant, bound and display share one value."""
         hp = HeatPump(
             "hp1", "living_room", max_power=6000.0,
-            cop_rated=3.5, cop_temp_ref=7.0, power_scale=0.6,
+            cop_rated=3.5, cop_temp_ref=7.0,
         )
         rated = hp.rated_heating_capacity(outdoor_temp=7.0)
         scaled = hp.thermal_power(1.0, outdoor_temp=7.0)
@@ -560,11 +545,11 @@ class TestHeatPump:
         assert scaled == pytest.approx(rated, rel=1e-9)
         assert displayed == pytest.approx(rated, rel=0.02)
 
-    def test_display_smooth_thermal_power_ignores_power_scale(self):
+    def test_display_smooth_thermal_power_matches_plant(self):
         hp = HeatPump(
             "hp1", "living_room", max_power=6000.0,
             cop_rated=3.5, cop_temp_ref=7.0, cooling_cop=2.5,
-            hvac_mode="heat_cool", power_scale=0.5,
+            hvac_mode="heat_cool",
         )
         outdoor = 7.0
         assert hp.display_smooth_thermal_power(1.0, outdoor) == pytest.approx(
@@ -589,10 +574,10 @@ class TestHeatPump:
         assert cold < mild <= warm
         assert mild == pytest.approx(6000.0, rel=0.02)
 
-    def test_rated_heating_capacity_matches_thermal_power_at_unit_scale(self):
+    def test_rated_heating_capacity_matches_thermal_power(self):
         hp = HeatPump(
             "hp1", "living_room", max_power=5000.0,
-            cop_rated=3.5, cop_temp_ref=7.0, power_scale=1.0,
+            cop_rated=3.5, cop_temp_ref=7.0,
         )
         for t_out in (-5.0, 0.0, 7.0, 12.0):
             assert hp.rated_heating_capacity(t_out) == pytest.approx(
@@ -657,16 +642,6 @@ class TestGenericThermostat:
         ht = GenericThermostat("ht1", "hall", max_power=1500.0)
         assert ht.elec_per_unit_heat == pytest.approx(1500.0)
 
-    def test_elec_per_unit_heat_ignores_power_scale(self):
-        """Electrical draw is based on configured capacity, not sysid scale."""
-        ht = GenericThermostat("ht1", "hall", max_power=1500.0, power_scale=0.8)
-        assert ht.elec_per_unit_heat == pytest.approx(1500.0)
-
-    def test_power_scale_update_recomputes_gain(self):
-        ht = GenericThermostat("ht1", "hall", max_power=1500.0)
-        ht.power_scale = 0.75
-        assert ht.thermal_power(1.0) == pytest.approx(1125.0)
-
     def test_set_power_clamps_fraction(self):
         ht = GenericThermostat("ht1", "hall", max_power=1500.0)
         ht.set_power(2.0)
@@ -718,11 +693,6 @@ class TestGasHeater:
         assert gh.thermal_power(1.0, outdoor_temp=-15.0) == pytest.approx(
             gh.thermal_power(1.0, outdoor_temp=20.0)
         )
-
-    def test_power_scale_update_recomputes_gain(self):
-        gh = GasHeater("gh1", "kitchen", max_power=3000.0, efficiency=0.90)
-        gh.power_scale = 0.80
-        assert gh.thermal_power(1.0) == pytest.approx(3000.0 * 0.90 * 0.80)
 
     def test_set_power_clamps_fraction(self):
         gh = GasHeater("gh1", "kitchen", max_power=3000.0)
@@ -778,11 +748,6 @@ class TestHydronicRadiator:
     def test_elec_per_unit_heat_is_zero(self):
         hr = HydronicRadiator("hr1", "living_room", max_power=2000.0)
         assert hr.elec_per_unit_heat == pytest.approx(0.0)
-
-    def test_power_scale_update_recomputes_gain(self):
-        hr = HydronicRadiator("hr1", "living_room", max_power=2000.0)
-        hr.power_scale = 0.85
-        assert hr.thermal_power(1.0) == pytest.approx(1700.0)
 
     def test_set_power_clamps_fraction(self):
         hr = HydronicRadiator("hr1", "living_room", max_power=2000.0)
@@ -905,15 +870,6 @@ class TestGroundSourceHeatPump:
         gshp = GroundSourceHeatPump("g", "r", max_power=8000.0)
         assert gshp.emitter_time_constant == pytest.approx(0.0)
 
-    def test_power_scale_update(self):
-        """Assigning power_scale re-derives gain; output at fraction=0.5 changes proportionally."""
-        gshp = GroundSourceHeatPump("g", "r", max_power=8000.0)
-        gshp.power_scale = 0.8
-        # At fraction=0.5 with scale=0.8: raw = 8000*1.0*0.8*0.5 = 3200, cap = 8000*1.0*0.8 = 6400
-        # soft_ceiling(3200, 6400) ≈ 3200 (3200 ≪ 6400, minimal soft-ceiling bias)
-        assert gshp.thermal_power(0.5) == pytest.approx(3200.0, rel=0.02)
-
-
 class TestPelletStove:
     def test_full_power(self):
         ps = PelletStove("p", "r", max_power=10000.0)
@@ -976,12 +932,6 @@ class TestPelletStove:
         ps = PelletStove("p", "r", max_power=10000.0)
         assert ps.thermal_power(1.0, -20.0) == pytest.approx(ps.thermal_power(1.0, 20.0))
 
-    def test_power_scale_update(self):
-        ps = PelletStove("p", "r", max_power=10000.0, efficiency=0.88)
-        ps.power_scale = 0.9
-        assert ps.thermal_power(1.0) == pytest.approx(10000.0 * 0.88 * 0.9)
-
-
 class TestElectricStorageHeater:
     def test_boost_power_thermal(self):
         esh = ElectricStorageHeater("e", "r", max_power=500.0)
@@ -1037,13 +987,28 @@ class TestElectricStorageHeater:
         esh = ElectricStorageHeater("e", "r", max_power=500.0)
         assert esh.emitter_time_constant == pytest.approx(0.0)
 
-    def test_power_scale_affects_boost(self):
-        esh = ElectricStorageHeater("e", "r", max_power=500.0)
-        esh.power_scale = 0.5
-        assert esh.thermal_power(1.0) == pytest.approx(500.0 * 0.5)
-
-
 class TestHydronicFloorHeatingTauRegression:
     def test_tau_default_is_7200(self):
         """Regression guard: WP2 fixed τ_em from 3600 s to 7200 s."""
         assert SOURCE_TYPE_TO_DEFAULT_EMITTER_TAU[SOURCE_TYPE_HYDRONIC_FLOOR] == pytest.approx(7200.0)
+
+
+_ALL_SOURCE_TYPES = [
+    lambda **kw: ElectricHeater("e", "r", max_power=1000.0, **kw),
+    lambda **kw: HeatPump("hp", "r", max_power=3000.0, **kw),
+    lambda **kw: GroundSourceHeatPump("g", "r", max_power=3000.0, **kw),
+    lambda **kw: GenericThermostat("t", "r", max_power=1000.0, **kw),
+    lambda **kw: GasHeater("gh", "r", max_power=3000.0, **kw),
+    lambda **kw: HydronicRadiator("hr", "r", max_power=2000.0, **kw),
+    lambda **kw: PelletStove("p", "r", max_power=8000.0, **kw),
+    lambda **kw: ElectricStorageHeater("s", "r", max_power=500.0, **kw),
+]
+
+
+@pytest.mark.parametrize("make", _ALL_SOURCE_TYPES)
+def test_no_heat_source_has_a_power_scale(make):
+    """Heaters are never scaled: no argument, no attribute."""
+    src = make()
+    assert not hasattr(src, "power_scale")
+    with pytest.raises(TypeError):
+        make(power_scale=0.5)

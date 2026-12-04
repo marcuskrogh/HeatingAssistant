@@ -752,7 +752,6 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
             "room": room,
             "max_power": max_power,
             "heater_entity": source_cfg.get("heater_entity"),
-            "power_scale": _as_float(source_cfg.get("power_scale"), 1.0),
             "emitter_time_constant": emitter_tau,
         }
         try:

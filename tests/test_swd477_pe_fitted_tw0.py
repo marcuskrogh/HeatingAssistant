@@ -161,7 +161,6 @@ def test_get_pe_inputs_returns_fitted_tw0_for_matching_dataset(monkeypatch):
         _history_buffer=list(hist),
         id_history_store=None,
         _last_pe_fit=_fit(16.4, "ds-1"),
-        _last_identified_heater_scales={},
         control_engine=SimpleNamespace(
             model=SimpleNamespace(room_names=["living_room"], rooms={"living_room": Room("living_room", 3.0e5, 0.05)}),
             heat_sources=[_heater()],

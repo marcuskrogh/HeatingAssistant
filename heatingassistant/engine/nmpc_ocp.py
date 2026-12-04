@@ -63,27 +63,48 @@ def shift_slow_plan(u_star: np.ndarray) -> np.ndarray:
     return np.vstack([U[1:], U[-1:]])
 
 
-def electrical_w(sources: Sequence[HeatSource], u: np.ndarray) -> float:
-    """Electrical draw [W] for a control vector."""
+def _heat_draw_factor(src: HeatSource, outdoor_temp: Optional[float]) -> float:
+    """Outdoor-temperature factor on a source's heating draw (1 when it has none)."""
+
+    if outdoor_temp is None:
+        return 1.0
+    factor = getattr(src, "elec_temp_factor", None)
+    if not callable(factor):
+        return 1.0
+    value = float(factor(float(outdoor_temp)))
+    return value if np.isfinite(value) else 1.0
+
+
+def electrical_w(
+    sources: Sequence[HeatSource], u: np.ndarray, outdoor_temp: Optional[float] = None
+) -> float:
+    """Electrical draw [W] for a control vector.
+
+    The heating draw follows the outdoor temperature (``elec_temp_factor``)
+    when the source has one and ``outdoor_temp`` is given.
+    """
 
     power = 0.0
     for j, src in enumerate(sources):
         uj = float(u[j])
         if uj >= 0.0:
-            power += float(src.elec_offset_heat) + float(src.elec_per_unit_heat) * uj
+            f = _heat_draw_factor(src, outdoor_temp)
+            power += f * (float(src.elec_offset_heat) + float(src.elec_per_unit_heat) * uj)
         else:
             power += float(src.elec_per_unit_cool) * (-uj)
     return power
 
 
-def electrical_dPdu(sources: Sequence[HeatSource], u: np.ndarray) -> np.ndarray:
+def electrical_dPdu(
+    sources: Sequence[HeatSource], u: np.ndarray, outdoor_temp: Optional[float] = None
+) -> np.ndarray:
     """``dP_elec / du`` [W per unit] for the electrical-draw map."""
 
     grad = np.zeros(len(sources), dtype=float)
     for j, src in enumerate(sources):
         uj = float(u[j])
         if uj > 0.0:
-            grad[j] = float(src.elec_per_unit_heat)
+            grad[j] = _heat_draw_factor(src, outdoor_temp) * float(src.elec_per_unit_heat)
         elif uj < 0.0:
             grad[j] = -float(src.elec_per_unit_cool)
     return grad
@@ -261,6 +282,16 @@ class MeanOcp:
             last = d_list[-1]
             d_list.extend([last.copy() for _ in range(n_fast - len(d_list))])
         self._d_fast = d_list[:n_fast]
+        # Mean outdoor temperature per slow interval, for the heating draw.
+        self._t_out_slow = np.array(
+            [
+                float(np.mean([float(d[0]) for d in self._d_fast[n * self.m : (n + 1) * self.m]]))
+                if self._d_fast[n * self.m : (n + 1) * self.m]
+                else float(self._d_fast[-1][0])
+                for n in range(self.n)
+            ],
+            dtype=float,
+        )
 
         if price_slow is None:
             self._price_slow = np.zeros(self.n, dtype=float)
@@ -297,6 +328,11 @@ class MeanOcp:
         self._forward_key: bytes | None = None
         self._forward_states: list[np.ndarray] | None = None
         self._forward_cost: float = float("nan")
+
+    def _outdoor_slow(self, n: int) -> Optional[float]:
+        """Mean outdoor temperature over slow interval ``n`` (None if unknown)."""
+        value = float(self._t_out_slow[n]) if 0 <= n < len(self._t_out_slow) else float("nan")
+        return value if np.isfinite(value) else None
 
     def _refresh_M(self, x: np.ndarray, u: np.ndarray, d: np.ndarray) -> None:
         a0 = self.sde.dfdx(x, u, d, self.p, 0.0)
@@ -379,7 +415,7 @@ class MeanOcp:
                 cost += (
                     self.energy_price_weight
                     * self._price_slow[n]
-                    * electrical_w(self.sources, u_n)
+                    * electrical_w(self.sources, u_n, self._outdoor_slow(n))
                     * 1e-3
                     * self.dt_h_slow
                 )
@@ -393,7 +429,7 @@ class MeanOcp:
                         * self._price_slow[n]
                         * 1e-3
                         * self.dt_h_slow
-                        * electrical_dPdu(self.sources, u_n)
+                        * electrical_dPdu(self.sources, u_n, self._outdoor_slow(n))
                     )
             u_prev = u_n
         self._record_best(U, cost)

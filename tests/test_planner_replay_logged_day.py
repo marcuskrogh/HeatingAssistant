@@ -75,8 +75,8 @@ def _planner_coefficients() -> tuple[float, float, float, float, float]:
     inv_c = float(sde._inv_C_cap[0])
     air_heat = float(sde._G_d[0, 1 + n_rooms])
     internal_gain = float(sde._model.rooms[room].internal_gain)
-    scale = float(engine.heat_sources[0]._power_scale)
-    return a_out, b_sol, inv_c, scale, air_heat * internal_gain
+    assert not hasattr(engine.heat_sources[0], "power_scale")
+    return a_out, b_sol, inv_c, air_heat * internal_gain
 
 
 def _replay(
@@ -84,7 +84,6 @@ def _replay(
     a_out: float,
     b_sol: float,
     inv_c: float,
-    scale: float,
     q_internal: float,
     dt: float = 3600.0,
 ) -> np.ndarray:
@@ -92,7 +91,7 @@ def _replay(
     predicted = [float(temperatures[0])]
     for k in range(len(temperatures) - 1):
         heat_rate = (
-            scale * float(day["app_heat_w"][k]) * inv_c
+            float(day["app_heat_w"][k]) * inv_c
             + b_sol * float(day["solar_w"][k])
             + q_internal
         )
@@ -103,17 +102,18 @@ def _replay(
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason=(
         "The packaged November room set (internal_gain 1550 W, UA 110 W/K) was "
-        "fitted with heat-pump power_scale 0.15. The plant no longer scales a "
-        "heat pump, so this room set must be re-identified against the unscaled "
-        "pump (see LIVING_METER_FIT_ROOM in room_fits.py) before it tracks again."
+        "fitted with a heat-pump scale of 0.15. Heaters are no longer scaled, so "
+        "this packaged set over-predicts with the unscaled pump. The live room "
+        "moves to LIVING_METER_FIT_ROOM (room_fits.py) instead."
     ),
 )
 def test_planner_tracks_logged_day() -> None:
     day = _load_day()
-    a_out, b_sol, inv_c, scale, q_internal = _planner_coefficients()
-    predicted = _replay(day, a_out, b_sol, inv_c, scale, q_internal)
+    a_out, b_sol, inv_c, q_internal = _planner_coefficients()
+    predicted = _replay(day, a_out, b_sol, inv_c, q_internal)
     measured = day["t_room"]
     rmse = float(np.sqrt(np.mean((predicted - measured) ** 2)))
     night = (day["hours"] >= 23) | (day["hours"] <= 2)

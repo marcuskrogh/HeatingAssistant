@@ -1,16 +1,20 @@
-"""Heat pump: one scale for plant, bound, plan and display; per-step limits,
-electrical power and COP; the living-room meter fit."""
+"""Heat pump: no scaling term; one value for plant, bound, plan and display;
+per-step limits, electrical power and COP; energy cost with f(T); the
+living-room meter fit."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from heatingassistant.app.forecast_payload import build_app_forecast_payload
 from heatingassistant.engine.controller.sde import HouseThermalSDE
-from heatingassistant.engine.heat_sources import HeatPump
+from heatingassistant.engine.controller.facade import HeatingMPCController
+from heatingassistant.engine.heat_sources import ElectricHeater, HeatPump
+from heatingassistant.engine.nmpc_ocp import electrical_dPdu, electrical_w
 from heatingassistant.engine.room_fits import LIVING_HEAT_PUMP_METER_FIT
 
 pytestmark = pytest.mark.unit
@@ -21,7 +25,7 @@ ROOM = "Living Room"
 def _live_pump(**overrides) -> HeatPump:
     kwargs = dict(
         max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, min_load_fraction=0.5,
-        hvac_mode="heat_cool", cooling_cop=2.9, power_scale=0.6851,
+        hvac_mode="heat_cool", cooling_cop=2.9,
     )
     kwargs.update(overrides)
     return HeatPump("Living Room Heater", ROOM, **kwargs)
@@ -33,29 +37,18 @@ def _meter_fit_pump() -> HeatPump:
         "Living Room Heater", ROOM, hvac_mode="heat_cool", cooling_cop=2.9,
         max_power=fit["max_power"], cop_rated=fit["cop_rated"],
         cop_temp_ref=fit["cop_temp_ref"], min_load_fraction=fit["min_load_fraction"],
-        elec_temp_coeff=fit["elec_temp_coeff"], power_scale=fit["power_scale"],
+        elec_temp_coeff=fit["elec_temp_coeff"],
     )
 
 
-# ── one scale ────────────────────────────────────────────────────────────────
+# ── no scale ─────────────────────────────────────────────────────────────────
 
-def test_power_scale_is_not_applied_to_a_heat_pump():
-    scaled = _live_pump(power_scale=0.6851)
-    unscaled = _live_pump(power_scale=1.0)
-    for t in (-5.0, 2.0, 4.9, 10.0):
-        for u in (-1.0, -0.3, 0.0, 0.5, 1.0):
-            assert scaled.thermal_power(u, t) == pytest.approx(unscaled.thermal_power(u, t))
-    assert scaled.power_scale == 1.0
-    assert scaled.configured_power_scale == pytest.approx(0.6851)
-
-
-def test_assigning_power_scale_does_not_change_heat():
-    hp = _live_pump(power_scale=1.0)
-    before = hp.thermal_power(1.0, 3.0)
-    hp.power_scale = 0.15
-    assert hp.thermal_power(1.0, 3.0) == pytest.approx(before)
-    assert hp.power_scale == 1.0
-    assert hp.configured_power_scale == pytest.approx(0.15)
+def test_heat_pump_has_no_power_scale():
+    hp = _live_pump()
+    for name in ("power_scale", "configured_power_scale", "scale_identifiable"):
+        assert not hasattr(hp, name)
+    with pytest.raises(TypeError):
+        _live_pump(power_scale=0.6851)
 
 
 @pytest.mark.parametrize("make", [_live_pump, _meter_fit_pump])
@@ -68,10 +61,6 @@ def test_plant_bound_and_display_share_one_value(make, outdoor):
     assert hp.configured_display_power(1.0, outdoor) == pytest.approx(plant)
     for u in (0.0, 0.4, 1.0):
         assert hp.configured_display_power(u, outdoor) == pytest.approx(hp.thermal_power(u, outdoor))
-
-
-def test_heat_pumps_are_not_scale_identifiable():
-    assert HeatPump.scale_identifiable is False
 
 
 # ── electrical power ────────────────────────────────────────────────────────
@@ -103,6 +92,45 @@ def test_set_rated_model_updates_temperature_coefficient():
     hp.set_rated_model(elec_temp_coeff=0.05, cop_temp_ref=7.0)
     assert hp.elec_temp_coeff == pytest.approx(0.05)
     assert hp.electrical_power(1.0, 2.0) > hp.electrical_power(1.0, 7.0)
+
+
+# ── energy cost uses f(T) ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("outdoor", [-5.0, 0.0, 3.6, 7.0, 10.0])
+@pytest.mark.parametrize("u", [0.0, 0.3, 1.0])
+def test_planner_draw_matches_pump_draw(outdoor, u):
+    hp = _meter_fit_pump()
+    assert electrical_w([hp], np.array([u]), outdoor) == pytest.approx(hp.electrical_power(u, outdoor))
+
+
+def test_planner_draw_is_higher_when_colder():
+    hp = _meter_fit_pump()
+    u = np.array([0.5])
+    assert electrical_w([hp], u, 0.0) > electrical_w([hp], u, 7.0) > electrical_w([hp], u, 10.0)
+    assert electrical_dPdu([hp], u, 0.0)[0] > electrical_dPdu([hp], u, 10.0)[0]
+    # Without an outdoor temperature the draw is the flat rated draw.
+    assert electrical_w([hp], u, None) == pytest.approx(electrical_w([hp], u, 7.0))
+
+
+def test_planner_draw_of_electric_panel_is_flat():
+    panel = ElectricHeater("p", "Office", max_power=1300.0)
+    u = np.array([0.5])
+    assert electrical_w([panel], u, -5.0) == pytest.approx(650.0)
+    assert electrical_w([panel], u, 10.0) == pytest.approx(650.0)
+
+
+def test_linearised_planner_draw_follows_outdoor_temperature():
+    hp = _meter_fit_pump()
+    panel = ElectricHeater("p", "Office", max_power=1300.0)
+    fake = SimpleNamespace(
+        _sources=[hp, panel],
+        _elec_heat=np.array([hp.elec_per_unit_heat, panel.elec_per_unit_heat]),
+    )
+    cold = HeatingMPCController._elec_heat_at(fake, np.array([0.0, 0.0]))
+    ref = HeatingMPCController._elec_heat_at(fake, np.array([7.0, 0.0]))
+    assert cold[0] == pytest.approx(ref[0] * hp.elec_temp_factor(0.0))
+    assert cold[0] > ref[0]
+    assert cold[1] == pytest.approx(ref[1]) == pytest.approx(1300.0)
 
 
 # ── COP per step ────────────────────────────────────────────────────────────

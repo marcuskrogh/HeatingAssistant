@@ -23,10 +23,6 @@ from .constants import (
     PE_LBFGS_FTOL,
     PE_LBFGS_GTOL,
     PE_LBFGS_MAXITER,
-    _ALPHA_PRIOR_WEIGHT,
-    _ALPHA_PRIOR_WEIGHT_EXCITED,
-    _LOG_ALPHA_HI,
-    _LOG_ALPHA_LO,
     _LOG_R_HI,
     _LOG_R_IJ_HI,
     _LOG_R_IJ_LO,
@@ -44,11 +40,9 @@ from .constants import (
 )
 from .history_std import convert_history_std
 from .identifiability import (
-    _adaptive_alpha_prior_weight,
     _adaptive_mass_prior_weight,
     _check_identifiable_connections,
     _check_identifiable_open_ua,
-    _check_identifiable_sources,
     _check_identifiable_solar,
 )
 from .model_build import (
@@ -114,9 +108,9 @@ class KalmanMLEstimator:
     stiff 2R2C air node stays stable at the coarse sampling interval.  The
     optimiser is run from two physically-anchored starts — a coarse
     physics-informed least-squares fit and the configured prior — and the
-    lower-objective finisher is kept; a MAP prior (tight on the heater scale,
-    whose rated power is known a priori) regularises the otherwise-degenerate
-    C / R / α ridge.
+    lower-objective finisher is kept; a MAP prior regularises the
+    otherwise-degenerate C / R ridge. Heaters are not scaled: their rated
+    model is taken as known.
 
     Parameters
     ----------
@@ -125,7 +119,7 @@ class KalmanMLEstimator:
         windows, setpoint) are reused; ``thermal_mass``, ``r_external`` and
         ``internal_gain`` are replaced during the search.
     sources : list of HeatSource
-        Heat sources.  ``power_scale`` may be replaced during the search.
+        Heat sources.
     dt : float
         Sampling interval [s].  **Must match the history buffer sampling
         interval** (typically 60 s).
@@ -233,11 +227,6 @@ class KalmanMLEstimator:
         self._ua_open_prior_full = np.array(
             [max(0.0, float(getattr(r, "ua_open", 0.0))) for r in rooms]
         )
-        # Heater-scale prior: configured value (default 1.0 → log = 0)
-        self._log_alpha_prior_full = np.array([
-            math.log(max(getattr(s, "power_scale", 1.0), 1e-3))
-            for s in sources
-        ])
         # Solar-scale prior: configured/previously-identified value
         # (default 1.0 → log = 0).
         self._log_solar_prior_full = np.array([
@@ -254,8 +243,6 @@ class KalmanMLEstimator:
         # Wall initial temperature prior: seeded at 20 °C; estimate() updates
         # it to a physics-informed value from the first record.
         self._t_wall_init_prior = np.full(len(rooms), 20.0)
-        # Adaptive heater-scale prior weight; updated per estimate() call.
-        self._alpha_prior_weight: float = _ALPHA_PRIOR_WEIGHT
         self._mass_prior_weight: float = _MASS_PRIOR_WEIGHT
 
         # Build unique inter-room connection pairs (i, j) with i < j.
@@ -293,7 +280,6 @@ class KalmanMLEstimator:
         # Build a minimal layout with no identifiable sources/pairs for the prior evaluation
         layout = _ThetaLayout(
             n_rooms=self._n,
-            identifiable_sources=[],
             identifiable_pairs=[],
         )
 
@@ -379,7 +365,6 @@ class KalmanMLEstimator:
 
         layout = _ThetaLayout(
             n_rooms=self._n,
-            identifiable_sources=[],
             identifiable_pairs=[],
         )
         theta_prior = np.concatenate([
@@ -482,7 +467,6 @@ class KalmanMLEstimator:
                     "c_air_fraction":  {"room_name": value, ...},
                     "r_aw_fraction":   {"room_name": value, ...},
                     "t_wall_initial":  {"room_name": value, ...},
-                    "heater_scales":   {"source_name": value, ...},
                 }
 
             Locked parameters are pinned to the given value by setting their
@@ -493,7 +477,7 @@ class KalmanMLEstimator:
         -------
         dict
             Estimation result.  Key fields include ``estimated_params``,
-            ``estimated_internal_gains``, ``estimated_heater_scales``, etc.
+            ``estimated_internal_gains``, ``estimated_solar_scales``, etc.
 
             ``log_likelihood`` — negative normalised open-loop simulation MSE
             at the optimal solution (higher is better).  Kept under this name
@@ -509,9 +493,6 @@ class KalmanMLEstimator:
         # is a poor guess after long heating/cooling transients; the
         # (T_a, T_out) steady-state blend is a better MAP anchor.
         self._update_wall_init_prior_from_history(history)
-        self._alpha_prior_weight = _adaptive_alpha_prior_weight(
-            history, self._n_u, self._min_history_steps,
-        )
         self._mass_prior_weight = _adaptive_mass_prior_weight(
             history, self._n_u, self._min_history_steps,
         )
@@ -544,13 +525,8 @@ class KalmanMLEstimator:
                 "estimated_ua_open": {
                     name: 0.0 for name in self._room_names
                 },
-                "estimated_heater_scales": {
-                    s.name: float(getattr(s, "power_scale", 1.0))
-                    for s in self._sources
-                },
                 "estimated_inter_room_r": {},
                 "identifiable_connections": [],
-                "identifiable_sources": [],
                 "stage2_converged": False,
                 "n_steps": n_steps,
                 "log_likelihood": None,
@@ -567,27 +543,9 @@ class KalmanMLEstimator:
             history, self._room_names, self._connection_pairs,
             min_history_steps=self._min_history_steps,
         )
-        # Heater power-scale α is treated like every other parameter (thermal
-        # mass, R_ext, internal gain): it is *always* part of the joint vector
-        # rather than being switched on/off by an excitation gate.  A source
-        # that never runs contributes no heat, so ∂f/∂α ≡ 0 for it and the
-        # optimiser leaves its scale at the unit prior — i.e. unexcited sources
-        # self-regularise without a special gate, while any source that does
-        # vary gets its scale identified from the data.
-        # Heat pumps are never scaled: their heat comes from the pump model
-        # (electric curve x COP), so no alpha is estimated for them. If the
-        # room does not fit, the room parameters move, not the heater.
-        identifiable_sources = [
-            s for s in range(self._n_u)
-            if getattr(self._sources[s], "scale_identifiable", True)
-        ]
-        # The duty-cycle excitation check is still used to decide which rooms'
-        # 2R2C envelope splits are identifiable (those need a heater step to be
-        # seen), so it is computed separately from the always-on α block.
-        excited_sources = _check_identifiable_sources(
-            history, self._n_u,
-            min_history_steps=self._min_history_steps,
-        )
+        # There is no heater-scale parameter: heat comes only from each
+        # source's configured model; if a room does not fit, its room
+        # parameters move, not the heater.
         identifiable_solar = _check_identifiable_solar(
             history, self._room_names,
             min_history_steps=self._min_history_steps,
@@ -601,7 +559,6 @@ class KalmanMLEstimator:
 
         layout = _ThetaLayout(
             n_rooms=self._n,
-            identifiable_sources=identifiable_sources,
             identifiable_pairs=identifiable_pairs,
             identifiable_solar=identifiable_solar,
             identifiable_splits=identifiable_splits,
@@ -610,9 +567,6 @@ class KalmanMLEstimator:
         )
 
         # ── Build initial point and priors for the joint vector ────────────
-        log_alpha_prior = np.array([
-            self._log_alpha_prior_full[s] for s in identifiable_sources
-        ])
         log_r_ij_prior = np.array([
             self._connection_r_priors[self._connection_pairs.index(p)]
             for p in identifiable_pairs
@@ -627,7 +581,6 @@ class KalmanMLEstimator:
             self._log_mass_prior,
             self._log_r_prior,
             self._q_int_prior,
-            log_alpha_prior,
             log_r_ij_prior,
             log_solar_prior,
             ua_open_prior,
@@ -639,7 +592,6 @@ class KalmanMLEstimator:
             [_log_mass_bounds(float(self._log_mass_prior[i])) for i in range(n)]
             + [(_LOG_R_LO, _LOG_R_HI)] * n
             + [(_Q_INT_LO, _Q_INT_HI)] * n
-            + [(_LOG_ALPHA_LO, _LOG_ALPHA_HI)] * len(identifiable_sources)
             + [(_LOG_R_IJ_LO, _LOG_R_IJ_HI)] * len(identifiable_pairs)
             + [(_LOG_SOLAR_LO, _LOG_SOLAR_HI)] * len(identifiable_solar)
             + [(_UA_OPEN_LO, _UA_OPEN_HI)] * len(identifiable_ua)
@@ -649,7 +601,7 @@ class KalmanMLEstimator:
         if locked_params:
             self._pin_locked_params(
                 bounds, theta_prior, locked_params,
-                layout, identifiable_sources,
+                layout,
                 identifiable_solar, identifiable_splits,
             )
 
@@ -767,13 +719,8 @@ class KalmanMLEstimator:
                 "estimated_ua_open": {
                     name: 0.0 for name in self._room_names
                 },
-                "estimated_heater_scales": {
-                    s.name: float(getattr(s, "power_scale", 1.0))
-                    for s in self._sources
-                },
                 "estimated_inter_room_r": {},
                 "identifiable_connections": [],
-                "identifiable_sources": [],
                 "stage2_converged": False,
                 "n_steps": n_steps,
                 "log_likelihood": None,
@@ -786,7 +733,7 @@ class KalmanMLEstimator:
             }
 
         # ── Unpack and clip the best solution ──────────────────────────────
-        (log_mass, log_r, q_int, t_wall_init, log_alpha, log_r_ij,
+        (log_mass, log_r, q_int, t_wall_init, log_r_ij,
          log_solar, c_air, r_aw) = layout.unpack(best_theta)
         log_mass = np.array([
             float(np.clip(log_mass[i], bounds[i][0], bounds[i][1]))
@@ -794,7 +741,6 @@ class KalmanMLEstimator:
         ], dtype=float)
         log_r = np.clip(log_r, _LOG_R_LO, _LOG_R_HI)
         q_int = np.clip(q_int, _Q_INT_LO, _Q_INT_HI)
-        log_alpha = np.clip(log_alpha, _LOG_ALPHA_LO, _LOG_ALPHA_HI)
         log_r_ij = np.clip(log_r_ij, _LOG_R_IJ_LO, _LOG_R_IJ_HI)
         log_solar = np.clip(log_solar, _LOG_SOLAR_LO, _LOG_SOLAR_HI)
         ua_open = np.clip(layout.get_ua_open(best_theta), _UA_OPEN_LO, _UA_OPEN_HI)
@@ -814,15 +760,6 @@ class KalmanMLEstimator:
         }
         for k, i in enumerate(identifiable_ua):
             estimated_ua_open[self._room_names[i]] = round(float(ua_open[k]), 3)
-
-        estimated_heater_scales: Dict[str, float] = {
-            s.name: float(getattr(s, "power_scale", 1.0))
-            for s in self._sources
-        }
-        for k, s_idx in enumerate(identifiable_sources):
-            estimated_heater_scales[self._sources[s_idx].name] = round(
-                float(math.exp(log_alpha[k])), 4
-            )
 
         estimated_r_ij: Dict[str, float] = {}
         identifiable_names: List[str] = []
@@ -855,13 +792,6 @@ class KalmanMLEstimator:
             log_ll_val = None
 
         msg_parts = [f"{exit_label}."]
-        if identifiable_sources:
-            n_excited = len(excited_sources)
-            msg_parts.append(
-                f"Heater scale estimated for {len(identifiable_sources)} "
-                f"source(s) ({n_excited} with clear duty-cycle excitation; "
-                "the rest stay near unit scale)."
-            )
         if identifiable_pairs:
             msg_parts.append(
                 f"Inter-room R estimated for {len(identifiable_pairs)} "
@@ -885,9 +815,6 @@ class KalmanMLEstimator:
                 f"Open-contact UA estimated for {len(identifiable_ua)} room(s)."
             )
 
-        identifiable_source_names = [
-            self._sources[s].name for s in identifiable_sources
-        ]
         self._last_fit_theta = np.asarray(best_theta, dtype=float)
         self._last_fit_layout = layout
         self._last_std_history = std_history
@@ -903,11 +830,9 @@ class KalmanMLEstimator:
             },
             "estimated_internal_gains": estimated_internal_gains,
             "estimated_ua_open": estimated_ua_open,
-            "estimated_heater_scales": estimated_heater_scales,
             "estimated_inter_room_r": estimated_r_ij,
             "estimated_solar_scales": estimated_solar_scales,
             "identifiable_connections": identifiable_names,
-            "identifiable_sources": identifiable_source_names,
             "identifiable_solar_rooms": [
                 self._room_names[i] for i in identifiable_solar
             ],
@@ -1001,13 +926,12 @@ class KalmanMLEstimator:
         theta_prior: np.ndarray,
         locked_params: Dict[str, Any],
         layout: "_ThetaLayout",
-        identifiable_sources: List[int],
         identifiable_solar: List[int],
         identifiable_splits: List[int],
     ) -> None:
         _pin_locked_params(
             self, bounds, theta_prior, locked_params, layout,
-            identifiable_sources, identifiable_solar, identifiable_splits,
+            identifiable_solar, identifiable_splits,
         )
 
     def _physics_informed_theta(
@@ -1337,14 +1261,11 @@ class KalmanMLEstimator:
         log_mass: np.ndarray,
         log_r: np.ndarray,
         q_int: np.ndarray,
-        log_alpha: np.ndarray,
         log_r_ij: np.ndarray,
         identifiable_pairs: List[Tuple[int, int]],
-        identifiable_sources: Optional[List[int]] = None,
     ) -> float:
         return _compute_regularization(
-            self, log_mass, log_r, q_int, log_alpha, log_r_ij,
-            identifiable_pairs, identifiable_sources,
+            self, log_mass, log_r, q_int, log_r_ij, identifiable_pairs,
         )
 
     def _compute_regularization_theta(

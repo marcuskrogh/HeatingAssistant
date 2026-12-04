@@ -78,10 +78,8 @@ class HeatPump(HeatSource):
     One scale
     ---------
     The plant, the capacity bound, the plan and the display all use the same
-    heat: no ``power_scale`` on a heat pump. A stored ``power_scale`` is kept
-    for config compatibility but is not applied (``power_scale`` reads 1.0).
-    If the room model and the delivered heat do not match, the room model is
-    re-identified; the heater is never scaled.
+    heat. There is no scaling term: if the room model and the delivered heat
+    do not match, the room model is re-identified; the heater is never scaled.
 
     Electrical power and outdoor temperature
     ----------------------------------------
@@ -98,7 +96,6 @@ class HeatPump(HeatSource):
     """
 
     #: Parameter estimation never fits a power scale for a heat pump.
-    scale_identifiable = False
 
     def __init__(
         self,
@@ -116,7 +113,6 @@ class HeatPump(HeatSource):
         cooling_cop: float = 2.5,
         cooling_efficiency: float = 1.0,
         heating_efficiency: float = 1.0,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
         min_load_fraction: float = 0.0,
         elec_temp_coeff: float = 0.0,
@@ -129,7 +125,7 @@ class HeatPump(HeatSource):
         # explicitly set ``emitter_time_constant`` per-source, so
         # direct test constructions stay backward-compatible.
         super().__init__(
-            name, room, max_power, heater_entity, power_scale,
+            name, room, max_power, heater_entity,
             emitter_time_constant=emitter_time_constant,
         )
         self.cop_rated = cop_rated
@@ -150,19 +146,15 @@ class HeatPump(HeatSource):
         # power. Clamped to [0, 0.95] so the command keeps some authority.
         self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
         self.elec_temp_coeff = _finite_or_zero(elec_temp_coeff)
-        # A heat pump is never scaled: keep the stored value for reference only.
-        self._configured_power_scale = float(self._power_scale)
-        self._power_scale = 1.0
 
         # Precomputed constants (cop_rated is fixed at construction time)
         self._electric_max: float = max_power / cop_rated if cop_rated > 0 else 0.0
         # Precomputed Carnot-ratio scale factor: cop(T_out) = _cop_scale * T_supply / denom
         _T_ref_K = cop_temp_ref + 273.15
         self._cop_scale: float = cop_rated * max(_T_SUPPLY_K - _T_ref_K, 1.0) / _T_SUPPLY_K
-        # Power-scale-dependent thermal-output caches (cooling const, base heat
-        # output at COP=1, and the rated-output ceiling).  Derived in the hook
-        # so they are re-computed whenever ``power_scale`` is reassigned.
-        self._recompute_power_scaled_gains()
+        # Thermal-output caches (cooling const, base heat output at COP=1 and
+        # the rated-output ceiling), re-derived by ``set_rated_model``.
+        self._recompute_gains()
 
     def set_rated_model(
         self,
@@ -177,7 +169,7 @@ class HeatPump(HeatSource):
         """Change the rated heat model and re-derive every cached constant.
 
         Used when a stored parameter set (a fit or its revert) carries the heat
-        pump's own model, not only its ``power_scale``.
+        pump's own model.
         """
         if max_power is not None:
             self.max_power = float(max_power)
@@ -200,25 +192,10 @@ class HeatPump(HeatSource):
         self._cop_scale = (
             self.cop_rated * max(_T_SUPPLY_K - _t_ref_k, 1.0) / _T_SUPPLY_K
         )
-        self._recompute_power_scaled_gains()
+        self._recompute_gains()
 
-    @property
-    def power_scale(self) -> float:
-        """Always 1.0: a heat pump's delivered heat is never scaled."""
-        return 1.0
-
-    @power_scale.setter
-    def power_scale(self, value: float) -> None:
-        # Kept for reference (old parameter sets, the Revert list); not applied.
-        self._configured_power_scale = float(value)
-
-    @property
-    def configured_power_scale(self) -> float:
-        """The stored ``power_scale`` from config or a parameter set (inert)."""
-        return self._configured_power_scale
-
-    def _recompute_power_scaled_gains(self) -> None:
-        """Re-derive cached thermal-output constants (no ``power_scale``)."""
+    def _recompute_gains(self) -> None:
+        """Re-derive cached thermal-output constants."""
         self._q_cool_const: float = (
             self._electric_max * self.cooling_cop * self.cooling_efficiency
         )
@@ -322,7 +299,7 @@ class HeatPump(HeatSource):
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
         """
-        Model thermal power [W] (no ``power_scale``).
+        Model thermal power [W].
 
         Heating (``u ≥ 0``) is COP-limited heating capacity times the
         fraction. Cooling (``u < 0``) is rated cooling capacity times the
@@ -473,7 +450,7 @@ class HeatPump(HeatSource):
         self, u: float, outdoor_temp: float, k_base: float = 5.0,
     ) -> float:
         """
-        Model piecewise-linear power [W] (no ``power_scale``).
+        Model piecewise-linear power [W].
 
         Used by the MPC/EKF plant; plots use the same value.
 
