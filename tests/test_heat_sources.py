@@ -280,14 +280,14 @@ class TestHeatPump:
         # And should equal -(electric_max × cooling_cop)
         assert cooling == pytest.approx(-(6600.0 / 3.5) * 2.5, rel=1e-3)
 
-    def test_cooling_power_respects_power_scale(self):
-        """``power_scale`` applies to the MPC plant model, not display power."""
+    def test_cooling_power_ignores_power_scale(self):
+        """A heat pump is never scaled: plant and display cooling agree."""
         hp = HeatPump(
             "hp1", "living_room", max_power=5000.0,
             cooling_cop=2.5, power_scale=0.5,
         )
         cooling = hp.cooling_power(outdoor_temp=20.0)
-        assert cooling == pytest.approx(-(5000.0 / 3.5) * 2.5 * 0.5, rel=1e-3)
+        assert cooling == pytest.approx(-(5000.0 / 3.5) * 2.5, rel=1e-3)
         assert hp.display_smooth_thermal_power(-1.0, 20.0) == pytest.approx(
             -hp.rated_cooling_power, rel=1e-3,
         )
@@ -548,7 +548,7 @@ class TestHeatPump:
         assert power == pytest.approx(6000.0, rel=0.02)
 
     def test_rated_heating_capacity_ignores_power_scale(self):
-        """Plot bounds must reflect datasheet COP limits, not sysid power_scale."""
+        """Plant, bound and display share one scale: power_scale is inert."""
         hp = HeatPump(
             "hp1", "living_room", max_power=6000.0,
             cop_rated=3.5, cop_temp_ref=7.0, power_scale=0.6,
@@ -557,7 +557,7 @@ class TestHeatPump:
         scaled = hp.thermal_power(1.0, outdoor_temp=7.0)
         displayed = hp.display_thermal_power(1.0, outdoor_temp=7.0)
         assert rated == pytest.approx(6000.0, rel=0.02)
-        assert scaled == pytest.approx(0.6 * rated, rel=0.02)
+        assert scaled == pytest.approx(rated, rel=1e-9)
         assert displayed == pytest.approx(rated, rel=0.02)
 
     def test_display_smooth_thermal_power_ignores_power_scale(self):
@@ -571,7 +571,7 @@ class TestHeatPump:
             hp.rated_heating_capacity(outdoor), rel=0.02,
         )
         assert hp.smooth_thermal_power(1.0, outdoor) == pytest.approx(
-            0.5 * hp.rated_heating_capacity(outdoor), rel=0.02,
+            hp.rated_heating_capacity(outdoor), rel=1e-9,
         )
         assert hp.display_smooth_thermal_power(-1.0, outdoor) == pytest.approx(
             -hp.rated_cooling_power, rel=0.02,

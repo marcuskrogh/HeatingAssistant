@@ -1163,8 +1163,8 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
     ) -> Dict[str, float]:
         """Convert fractions u to per-room model thermal power [W].
 
-        Includes identified ``power_scale`` — for plots use
-        :meth:`display_heating_powers`.
+        Includes ``power_scale`` for scaled sources (heat pumps are never
+        scaled) — for plots use :meth:`display_heating_powers`.
 
         Cooling-capable sources use ``smooth_thermal_power`` (same as
         ``f()``); heating-only sources use the linear ``thermal_power``.
@@ -1180,6 +1180,46 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             else:
                 powers[src.room] += src.thermal_power(u_j, outdoor_temp)
         return powers
+
+    def room_power_trace(
+        self,
+        u_vec: np.ndarray,
+        outdoor_temp: float,
+    ) -> Dict[str, Dict[str, Optional[float]]]:
+        """Per-room heat limits, electrical power and COP at one outdoor sample.
+
+        ``max_heating_power_W`` is the plant heat at full heating command at
+        this outdoor temperature (the controller bound). ``max_cooling_power_W``
+        is the cooling magnitude at full cooling command (0 when the room
+        cannot cool). ``electrical_power_W`` is the draw at the planned command.
+        ``cop`` is delivered heat over electrical power, ``None`` when the draw
+        is about zero.
+        """
+        traced: Dict[str, Dict[str, float]] = {
+            name: {"q": 0.0, "qh": 0.0, "qc": 0.0, "p": 0.0}
+            for name in self._room_list
+        }
+        for j, src in enumerate(self._sources):
+            u_j = float(u_vec[j])
+            bucket = traced[src.room]
+            if src.can_cool:
+                bucket["q"] += float(src.smooth_thermal_power(u_j, outdoor_temp, self._k_sigmoid))
+                bucket["qc"] += abs(float(src.cooling_power(outdoor_temp)))
+            else:
+                bucket["q"] += float(src.thermal_power(u_j, outdoor_temp))
+            bucket["qh"] += float(src.thermal_power(1.0, outdoor_temp))
+            bucket["p"] += float(src.electrical_power(u_j, outdoor_temp))
+        out: Dict[str, Dict[str, Optional[float]]] = {}
+        for name, bucket in traced.items():
+            electrical = bucket["p"]
+            cop = round(abs(bucket["q"]) / electrical, 3) if electrical > 1.0 else None
+            out[name] = {
+                "max_heating_power_W": round(bucket["qh"], 1),
+                "max_cooling_power_W": round(bucket["qc"], 1),
+                "electrical_power_W": round(electrical, 1),
+                "cop": cop,
+            }
+        return out
 
     def compute_u_eq(
         self,
@@ -1235,6 +1275,9 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                 q_heat = src.thermal_power(1.0, outdoor_temp)
                 q_zero = src.thermal_power(0.0, outdoor_temp)
                 q_cool = src._q_cool_const
+                # drift_zero already holds the heat at command 0 (a minimum
+                # load), so the total heat this source must give is q_req + q_zero.
+                q_req = q_req + max(q_zero, 0.0)
                 if q_heat > 0.0 and q_cool > 0.0:
                     # Invert the affine heating map (a minimum load is heat at
                     # command 0) and the linear cooling map. Heat between 0 and
@@ -1255,10 +1298,11 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             else:
                 # Heat is q0 + slope * (scale * u); q0 is the heat at command 0
                 # (zero unless the source has a minimum load).
+                # drift_zero already holds q0, so q_req is the heat above q0.
                 q_zero = src.thermal_power(0.0, outdoor_temp)
                 p_rated = src.thermal_power(1.0, outdoor_temp) - q_zero
                 if p_rated > 0.0:
-                    u_eq[j] = max(0.0, min(1.0, (q_req - q_zero) / (p_rated * scale)))
+                    u_eq[j] = max(0.0, min(1.0, q_req / (p_rated * scale)))
 
         return u_eq
 

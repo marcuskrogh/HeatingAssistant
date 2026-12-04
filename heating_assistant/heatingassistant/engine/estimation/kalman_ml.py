@@ -574,7 +574,13 @@ class KalmanMLEstimator:
         # optimiser leaves its scale at the unit prior — i.e. unexcited sources
         # self-regularise without a special gate, while any source that does
         # vary gets its scale identified from the data.
-        identifiable_sources = list(range(self._n_u))
+        # Heat pumps are never scaled: their heat comes from the pump model
+        # (electric curve x COP), so no alpha is estimated for them. If the
+        # room does not fit, the room parameters move, not the heater.
+        identifiable_sources = [
+            s for s in range(self._n_u)
+            if getattr(self._sources[s], "scale_identifiable", True)
+        ]
         # The duty-cycle excitation check is still used to decide which rooms'
         # 2R2C envelope splits are identifiable (those need a heater step to be
         # seen), so it is computed separately from the always-on α block.

@@ -73,10 +73,10 @@ def test_command_zero_still_delivers_the_floor_share():
 
 
 def test_heat_is_command_times_max_electric_power_times_cop():
-    hp = _pump(0.5, power_scale=0.7)
+    hp = _pump(0.5, power_scale=0.7)  # the scale has no effect on a heat pump
     t = 4.0
     cop = hp.cop(t)
-    expected = 0.7 * hp._electric_max * cop * (0.5 + 0.5 * 0.4)
+    expected = hp._electric_max * cop * (0.5 + 0.5 * 0.4)
     assert hp.thermal_power(0.4, t) == pytest.approx(expected, rel=1e-3)
 
 
@@ -178,14 +178,14 @@ def test_planner_gain_is_the_slope_and_matches_a_numerical_derivative():
 
 def test_equilibrium_command_accounts_for_the_heat_at_command_zero():
     sde, hp = _one_room_sde(0.5)
-    t_out = -2.0
+    t_out = 5.0  # inside the command range now the pump is unscaled
     d = sde.disturbance_vector(t_out, {})
     x = np.array([22.0, 0.0])
     p = np.array([])
     u_eq = sde.compute_u_eq(x, d, p, 0.0)
     drift = sde.f(x, u_eq, d, p, 0.0)
-    if 0.0 < u_eq[0] < 1.0:
-        assert drift[0] == pytest.approx(0.0, abs=1e-12)
+    assert 0.0 < u_eq[0] < 1.0  # the floor covers part of the load
+    assert drift[0] == pytest.approx(0.0, abs=1e-12)
     # A command that is not needed (warm outdoors) clips at 0, never below.
     d_warm = sde.disturbance_vector(21.0, {})
     assert sde.compute_u_eq(x, d_warm, p, 0.0)[0] == 0.0
@@ -261,7 +261,7 @@ def test_migration_history_entry_restores_the_november_room_and_pump():
     model = HouseModel([room])
     pump = HeatPump("Living Room Heater", "Living Room", max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, hvac_mode="heat", min_load_fraction=0.5, power_scale=0.6851)
     revert_parameters(model, [pump], options, 1)
-    assert pump.power_scale == pytest.approx(0.15)
+    assert pump.configured_power_scale == pytest.approx(0.15)
     assert pump.min_load_fraction == 0.0
     assert pump.max_power == 6760.0
     assert model.rooms["Living Room"].thermal_mass == pytest.approx(NOVEMBER_ROOM["thermal_mass"])
@@ -275,7 +275,7 @@ def test_restore_applies_the_stored_pump_model_by_name():
     pump = HeatPump("Living Room Heater", "Living Room", max_power=6760.0, hvac_mode="heat", power_scale=0.15)
     restore_estimated_parameters(HouseModel([room]), [pump], options["estimated_params"])
     assert (pump.max_power, pump.cop_rated, pump.cop_temp_ref, pump.min_load_fraction) == (3589.0, 8.5, 15.7, 0.5)
-    assert pump.power_scale == pytest.approx(0.6851)
+    assert pump.configured_power_scale == pytest.approx(0.6851)
     assert pump.thermal_power(0.0, 5.0) == pytest.approx(0.5 * pump.thermal_power(1.0, 5.0))
     assert _source_snapshot([pump])["Living Room Heater"]["heat_pump"]["min_load_fraction"] == 0.5
 
@@ -400,7 +400,7 @@ def test_live_farum_set_migrates_from_heat_cool():
     assert hp.cop_rated == 5.2
     assert hp.cop_temp_ref == 7.0
     assert hp.min_load_fraction == 0.0
-    assert hp.power_scale == pytest.approx(0.15)
+    assert hp.configured_power_scale == pytest.approx(0.15)
     assert model.rooms["Living Room"].thermal_mass == pytest.approx(13_293_529.957768452)
     assert model.rooms["Living Room"].internal_gain == 1550.0
 

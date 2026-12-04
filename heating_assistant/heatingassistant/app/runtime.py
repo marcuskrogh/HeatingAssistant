@@ -1449,6 +1449,7 @@ class HeatingRuntime(
             snapshot=snapshot,
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            room_capacity=self.control_engine.room_heating_capacity,
             control_trajectory=trajectory,
         )
 
@@ -1553,6 +1554,7 @@ class HeatingRuntime(
             snapshot=snapshot,
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            room_capacity=self.control_engine.room_heating_capacity,
             control_trajectory=trajectory,
         )
 

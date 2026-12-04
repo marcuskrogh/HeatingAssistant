@@ -148,6 +148,36 @@ LIVING_HEAT_PUMP: dict[str, float] = {
     "min_load_fraction": 0.5,
 }
 
+#: Living Room heat pump re-fitted to the meter (``sensor.heat_pump_energi``,
+#: hourly, 8-24 Nov 2026 train, 25 Nov-1 Dec test), with no power scale.
+#: Electrical draw P = 399.5 W x (0.72 + 0.28 u) x (1 + 0.0808 (7 - T_out)):
+#: daily RMSE 34 W train / 63 W test (R^2 0.86 / 0.70), energy ratio 1.00 /
+#: 0.94. The COP curve is the same Carnot curve as ``LIVING_HEAT_PUMP``
+#: (8.5 at 15.7 degC = 5.86 at 7 degC): the meter and room temperatures do not
+#: identify COP (held-out error is flat for COP 2.6 to 5.9 at 7 degC).
+#: Not applied by any migration yet; it must be applied together with
+#: ``LIVING_METER_FIT_ROOM`` (the heat roughly doubles against the scaled set).
+LIVING_HEAT_PUMP_METER_FIT: dict[str, float] = {
+    "max_power": 2340.4,
+    "cop_rated": 5.859,
+    "cop_temp_ref": 7.0,
+    "min_load_fraction": 0.7201,
+    "elec_temp_coeff": 0.08079,
+    "power_scale": 1.0,
+}
+#: Room set that keeps the living-room heat balance with the meter fit:
+#: loss conductance 146.45 W/K and internal gain +82.7 W absorb the extra
+#: modelled heat (mean 2311 W against 1183 W), capacity and solar unchanged.
+#: Free-run RMSE on the test week 0.91 / 1.38 / 0.42 K at 4 / 12 / 24 h,
+#: against 0.92 / 1.40 / 0.43 K for the live 2026.12.4 set.
+LIVING_METER_FIT_ROOM: dict[str, Any] = {
+    "thermal_mass": 200.0e6,
+    "r_external": 1.0 / 146.45,
+    "internal_gain": 82.7,
+    "solar_scale": 2.207,
+    "source": "meter-fit-2026-12-04",
+}
+
 #: Living-room parameter sets that this migration replaces: the placeholder,
 #: the 26 September fit, the November fit (``living_room_fit``), and the stock
 #: ``Large room`` configuration preset (capacity 9 MJ/K, resistance 0.05 K/W).

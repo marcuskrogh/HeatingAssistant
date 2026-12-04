@@ -7,6 +7,20 @@ from typing import Optional
 
 from .base import HeatSource, _T_SUPPLY_K, _soft_ceiling
 
+# Clamp on the electrical outdoor factor f(T), so a linear fit cannot go
+# negative in mild weather or run away in a cold snap.
+_ELEC_FACTOR_MIN = 0.2
+_ELEC_FACTOR_MAX = 3.0
+
+
+def _finite_or_zero(value: object) -> float:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
 def _cop_at_temp(cop_rated: float, cop_temp_ref: float, outdoor_temp: float) -> float:
     """
     Estimate COP at a given outdoor temperature using a linear correction
@@ -60,7 +74,31 @@ class HeatPump(HeatSource):
     The optional ``cooling_efficiency`` parameter (default 1.0) lets
     integrators throttle the cooling capacity below the rated maximum
     (e.g. for dehumidify / dry mode which is gentler than full cooling).
+
+    One scale
+    ---------
+    The plant, the capacity bound, the plan and the display all use the same
+    heat: no ``power_scale`` on a heat pump. A stored ``power_scale`` is kept
+    for config compatibility but is not applied (``power_scale`` reads 1.0).
+    If the room model and the delivered heat do not match, the room model is
+    re-identified; the heater is never scaled.
+
+    Electrical power and outdoor temperature
+    ----------------------------------------
+    ``elec_temp_coeff`` (1/K, default 0) lets the electrical draw follow the
+    outdoor temperature, as the metered unit does (its own thermostat runs
+    harder when it is colder)::
+
+        P(u, T) = P_rated * (m + (1 - m) u) * f(T)
+        f(T)    = clamp(1 + elec_temp_coeff * (cop_temp_ref - T), 0.2, 3)
+        Q(u, T) = (m + (1 - m) u) * f(T) * softmin(P_rated * COP(T), max_power)
+
+    with ``P_rated = max_power / cop_rated``. With the default 0 this is the
+    previous model.
     """
+
+    #: Parameter estimation never fits a power scale for a heat pump.
+    scale_identifiable = False
 
     def __init__(
         self,
@@ -81,6 +119,7 @@ class HeatPump(HeatSource):
         power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
         min_load_fraction: float = 0.0,
+        elec_temp_coeff: float = 0.0,
     ) -> None:
         # Phase 1 B2 default τ_em = 0 at the class level — the
         # commanded fraction reaches the thermal node instantly.
@@ -110,6 +149,10 @@ class HeatPump(HeatSource):
         # still delivers m of full-load heat and draws m of full electrical
         # power. Clamped to [0, 0.95] so the command keeps some authority.
         self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
+        self.elec_temp_coeff = _finite_or_zero(elec_temp_coeff)
+        # A heat pump is never scaled: keep the stored value for reference only.
+        self._configured_power_scale = float(self._power_scale)
+        self._power_scale = 1.0
 
         # Precomputed constants (cop_rated is fixed at construction time)
         self._electric_max: float = max_power / cop_rated if cop_rated > 0 else 0.0
@@ -129,6 +172,7 @@ class HeatPump(HeatSource):
         cop_temp_ref: Optional[float] = None,
         min_load_fraction: Optional[float] = None,
         hvac_mode: Optional[str] = None,
+        elec_temp_coeff: Optional[float] = None,
     ) -> None:
         """Change the rated heat model and re-derive every cached constant.
 
@@ -143,6 +187,8 @@ class HeatPump(HeatSource):
             self.cop_temp_ref = float(cop_temp_ref)
         if min_load_fraction is not None:
             self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
+        if elec_temp_coeff is not None:
+            self.elec_temp_coeff = _finite_or_zero(elec_temp_coeff)
         if hvac_mode is not None:
             mode = str(hvac_mode)
             if mode in ("heat", "heat_cool", "cool"):
@@ -156,27 +202,66 @@ class HeatPump(HeatSource):
         )
         self._recompute_power_scaled_gains()
 
+    @property
+    def power_scale(self) -> float:
+        """Always 1.0: a heat pump's delivered heat is never scaled."""
+        return 1.0
+
+    @power_scale.setter
+    def power_scale(self, value: float) -> None:
+        # Kept for reference (old parameter sets, the Revert list); not applied.
+        self._configured_power_scale = float(value)
+
+    @property
+    def configured_power_scale(self) -> float:
+        """The stored ``power_scale`` from config or a parameter set (inert)."""
+        return self._configured_power_scale
+
     def _recompute_power_scaled_gains(self) -> None:
-        """Re-derive cached thermal-output constants after a scale change."""
+        """Re-derive cached thermal-output constants (no ``power_scale``)."""
         self._q_cool_const: float = (
-            self._electric_max * self.cooling_cop
-            * self.cooling_efficiency * self._power_scale
+            self._electric_max * self.cooling_cop * self.cooling_efficiency
         )
         # Base thermal output at COP=1 (used in thermal_power / smooth_thermal_power)
-        self._q_heat_base: float = (
-            self._electric_max * self.heating_efficiency * self._power_scale
-        )
-        # Hard ceiling: rated thermal output must never be exceeded regardless of outdoor COP
-        self._q_heat_max: float = (
-            self.max_power * self.heating_efficiency * self._power_scale
-        )
-        # Rated-capacity caches (no power_scale) for plot bounds — mirrors
-        # ``rated_cooling_power`` on the heating side.
-        self._q_heat_base_rated: float = (
+        self._q_heat_base: float = self._electric_max * self.heating_efficiency
+        # Ceiling: rated thermal output at the reference temperature.
+        self._q_heat_max: float = self.max_power * self.heating_efficiency
+        # Same values; kept as names older callers read.
+        self._q_heat_base_rated: float = self._q_heat_base
+        self._q_heat_max_rated: float = self._q_heat_max
+
+    def elec_temp_factor(self, outdoor_temp: float) -> float:
+        """Electrical-draw multiplier ``f(T)`` at this outdoor temperature."""
+        if self.elec_temp_coeff == 0.0:
+            return 1.0
+        f = 1.0 + self.elec_temp_coeff * (self.cop_temp_ref - float(outdoor_temp))
+        return max(_ELEC_FACTOR_MIN, min(_ELEC_FACTOR_MAX, f))
+
+    def heating_capacity(self, outdoor_temp: float) -> float:
+        """Heat [W] at full heating command (u = 1) at this outdoor temperature.
+
+        This is the one heat limit: the plant, the controller bound, the plan
+        and the plots all use it.
+        """
+        if outdoor_temp < self.min_outdoor_temp:
+            return 0.0
+        q = _soft_ceiling(self._q_heat_base * self.cop(outdoor_temp), self._q_heat_max)
+        return q * self.elec_temp_factor(outdoor_temp)
+
+    def electrical_power(self, u: float, outdoor_temp: float = 0.0) -> float:
+        """Electrical draw [W] at command ``u`` and outdoor temperature.
+
+        Heating: ``P_rated * (m + (1 - m) u) * f(T)``. Cooling (``u < 0``):
+        ``P_rated * cooling_efficiency * |u|``.
+        """
+        u = float(u)
+        if outdoor_temp < self.min_outdoor_temp and u >= 0.0:
+            return 0.0
+        if u < 0.0:
+            return self._electric_max * self.cooling_efficiency * min(1.0, -u)
+        return (
             self._electric_max * self.heating_efficiency
-        )
-        self._q_heat_max_rated: float = (
-            self.max_power * self.heating_efficiency
+            * self._load_factor(u) * self.elec_temp_factor(outdoor_temp)
         )
 
     @property
@@ -237,30 +322,20 @@ class HeatPump(HeatSource):
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
         """
-        Model thermal power [W] including the identified ``power_scale``.
+        Model thermal power [W] (no ``power_scale``).
 
         Heating (``u ≥ 0``) is COP-limited heating capacity times the
         fraction. Cooling (``u < 0``) is rated cooling capacity times the
         fraction — not heating capacity with a negative sign, which would
         overstate heat removal by about ``cop_rated / cooling_cop``.
 
-        Used by the MPC/EKF plant model only.  For sensors and plots use
-        :meth:`display_thermal_power` instead.
+        The MPC/EKF plant, the bound and the plots share this value.
         """
         return self.smooth_thermal_power(float(setpoint_fraction), outdoor_temp)
 
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:
-        """COP-limited rated heating capacity at ``u = 1`` without ``power_scale``."""
-        if outdoor_temp < self.min_outdoor_temp:
-            return 0.0
-        cop_now = max(
-            1.0,
-            self._cop_scale * _T_SUPPLY_K
-            / max(_T_SUPPLY_K - outdoor_temp - 273.15, 1.0),
-        )
-        return _soft_ceiling(
-            self._q_heat_base_rated * cop_now, self._q_heat_max_rated,
-        )
+        """Heating capacity at ``u = 1``; the same value the plant uses."""
+        return self.heating_capacity(outdoor_temp)
 
     def cooling_power(self, outdoor_temp: float = 0.0) -> float:
         """
@@ -268,7 +343,7 @@ class HeatPump(HeatSource):
 
         Cooling capacity is derived from the rated electrical input multiplied
         by the cooling coefficient of performance (EER), then scaled by
-        ``cooling_efficiency`` and ``power_scale``.  This avoids the common
+        ``cooling_efficiency``.  This avoids the common
         bug of inheriting the heating thermal max as the cooling capacity,
         which would overstate the heat-removal rate by a factor of
         ``cop_rated / cooling_cop`` (typically ≈ 1.4×).
@@ -291,13 +366,10 @@ class HeatPump(HeatSource):
 
     @property
     def rated_cooling_power(self) -> float:
-        """Rated (configured) cooling capacity [W], without power_scale adjustment.
+        """Rated cooling capacity [W]: electric_max × cooling_cop × cooling_efficiency.
 
-        Analogous to ``max_power`` for heating: reflects the values the user
-        configured (electric_max × cooling_cop × cooling_efficiency) rather than
-        the runtime-scaled ``_q_cool_const``.  Use for plot bounds and
-        :meth:`display_smooth_thermal_power`; use :meth:`cooling_power` for the
-        MPC plant model only.
+        Same value as :meth:`cooling_power` (magnitude); a heat pump is not
+        scaled.
         """
         if not self.can_cool or self.cop_rated <= 0:
             return 0.0
@@ -306,7 +378,7 @@ class HeatPump(HeatSource):
     def display_thermal_power(
         self, setpoint_fraction: float, outdoor_temp: float = 0.0,
     ) -> float:
-        """Configured thermal output for sensors/plots (ignores ``power_scale``)."""
+        """Thermal output for sensors/plots; equal to the plant value."""
         if self.can_cool:
             return self.display_smooth_thermal_power(
                 float(setpoint_fraction), outdoor_temp,
@@ -316,19 +388,12 @@ class HeatPump(HeatSource):
     def display_smooth_thermal_power(
         self, u: float, outdoor_temp: float, k_base: float = 5.0,
     ) -> float:
-        """Piecewise-linear display power [W] at control input *u* (no ``power_scale``).
+        """Piecewise-linear display power [W] at control input *u*.
 
-        Same shape as :meth:`smooth_thermal_power` but uses configured rated
-        capacities so room-view plots reflect heater configuration rather than
-        the internal sysid scale factor.
+        Identical to :meth:`smooth_thermal_power`: plots, plan and plant share
+        one scale.
         """
-        if outdoor_temp < self.min_outdoor_temp:
-            return 0.0
-        q_heat = self.rated_heating_capacity(outdoor_temp)
-        q_cool = self.rated_cooling_power
-        if q_heat <= 0.0 or q_cool <= 0.0:
-            return q_heat * self._load_factor(u)
-        return q_heat * self._load_factor(u) if u >= 0.0 else q_cool * u
+        return self.smooth_thermal_power(float(u), outdoor_temp, k_base)
 
     def target_temperature(
         self,
@@ -408,10 +473,9 @@ class HeatPump(HeatSource):
         self, u: float, outdoor_temp: float, k_base: float = 5.0,
     ) -> float:
         """
-        Model piecewise-linear power [W] including ``power_scale``.
+        Model piecewise-linear power [W] (no ``power_scale``).
 
-        Used by the MPC/EKF plant model only.  For sensors and plots use
-        :meth:`display_smooth_thermal_power` instead.
+        Used by the MPC/EKF plant; plots use the same value.
 
         * φ(u) = Q_heat · u  for u ≥ 0  (heating)
         * φ(u) = Q_cool · u  for u < 0  (cooling; Q_cool > 0 ⇒ negative power)
@@ -442,8 +506,7 @@ class HeatPump(HeatSource):
         """
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
-        cop_now = max(1.0, self._cop_scale * _T_SUPPLY_K / max(_T_SUPPLY_K - outdoor_temp - 273.15, 1.0))
-        q_heat = _soft_ceiling(self._q_heat_base * cop_now, self._q_heat_max)
+        q_heat = self.heating_capacity(outdoor_temp)
         q_cool = self._q_cool_const
 
         if not self.can_cool or q_heat <= 0.0 or q_cool <= 0.0:

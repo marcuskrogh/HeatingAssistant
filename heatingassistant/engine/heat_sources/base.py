@@ -140,6 +140,16 @@ class HeatSource(ABC):
         float : thermal power output [W].
         """
 
+    def electrical_power(self, u: float, outdoor_temp: float = 0.0) -> float:
+        """Electrical draw [W] at command ``u``.
+
+        Default for resistive and fuel sources: delivered heat divided by the
+        source's ``efficiency`` (1.0 when it has none). Heat pumps override it.
+        """
+        heat = abs(float(self.thermal_power(max(0.0, float(u)), outdoor_temp)))
+        efficiency = float(getattr(self, "efficiency", 1.0) or 1.0)
+        return heat / efficiency if efficiency > 0.0 else heat
+
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:
         """Rated heating capacity [W] at ``u = 1`` without identified ``power_scale``.
 

@@ -61,13 +61,13 @@ def _house() -> tuple[HouseModel, HeatPump, HeatPump, ElectricHeater]:
 
 
 def test_logged_tick_is_the_unscaled_heat_pump_curve():
-    """The reported 1204.7 W is this pump at scale 1.0, not at 0.15."""
+    """The reported 1204.7 W is this pump's curve; a heat pump is never scaled."""
 
     bare = _living_room_pump(power_scale=1.0).thermal_power(_U, _T_OUT)
-    fitted = _living_room_pump(power_scale=0.15).thermal_power(_U, _T_OUT)
+    configured = _living_room_pump(power_scale=0.15)
     assert bare == pytest.approx(_LOGGED_SCALE_ONE_W, abs=0.05)
-    assert fitted == pytest.approx(_LOGGED_SCALE_ONE_W * 0.15, rel=0.01)
-    assert bare != pytest.approx(fitted)
+    assert configured.thermal_power(_U, _T_OUT) == pytest.approx(bare)
+    assert configured.configured_power_scale == pytest.approx(0.15)
 
 
 def test_packaged_fit_scales_renamed_living_room_pump_when_other_rooms_exist():
@@ -81,8 +81,8 @@ def test_packaged_fit_scales_renamed_living_room_pump_when_other_rooms_exist():
     snapshot = living_room_snapshot()["estimated_params"]
     restore_estimated_parameters(model, [living, office, erik], snapshot)
 
-    fitted = _living_room_pump(power_scale=0.15).thermal_power(_U, _T_OUT)
-    assert living.power_scale == pytest.approx(0.15)
+    fitted = _living_room_pump(power_scale=1.0).thermal_power(_U, _T_OUT)
+    assert living.configured_power_scale == pytest.approx(0.15)
     assert living.thermal_power(_U, _T_OUT) == pytest.approx(fitted, abs=0.05)
     assert office.power_scale == pytest.approx(1.0)
     assert erik.power_scale == pytest.approx(1.0)
@@ -128,12 +128,13 @@ def test_multi_room_scales_use_room_kind_and_entity_not_display_name(caplog):
     with caplog.at_level(logging.WARNING, logger="heatingassistant.engine.parameter_lifecycle"):
         restore_estimated_parameters(model, [living, office, erik, spare], snapshot)
 
-    assert living.power_scale == pytest.approx(0.15)
+    assert living.configured_power_scale == pytest.approx(0.15)
     assert living.thermal_power(_U, _T_OUT) == pytest.approx(
         _living_room_pump(power_scale=0.15).thermal_power(_U, _T_OUT),
         abs=0.05,
     )
-    assert office.power_scale == pytest.approx(0.4)
+    assert office.configured_power_scale == pytest.approx(0.4)
+    assert office.power_scale == pytest.approx(1.0)  # heat pumps are never scaled
     assert erik.power_scale == pytest.approx(0.7)
     assert spare.power_scale == pytest.approx(1.0)
     assert "Removed heater" in caplog.text
@@ -169,6 +170,9 @@ def test_saved_scale_follows_room_and_kind_after_a_rename():
     erik.power_scale = 1.0
     restore_estimated_parameters(model, [living, office, erik], options[CONF_ESTIMATED_PARAMS])
 
-    assert living.power_scale == pytest.approx(0.15)
-    assert office.power_scale == pytest.approx(0.4)
+    # Heat pumps save the scale they use, which is always 1.0.
+    assert saved["Living Room Heater"]["power_scale"] == pytest.approx(1.0)
+    assert saved["Office Heater"]["power_scale"] == pytest.approx(1.0)
+    assert living.power_scale == pytest.approx(1.0)
+    assert office.power_scale == pytest.approx(1.0)
     assert erik.power_scale == pytest.approx(0.7)

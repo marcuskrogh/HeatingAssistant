@@ -60,7 +60,8 @@ def test_pe_series_heat_pump_cooling_uses_configured_capacity_not_power_scale():
     series = identification_aux_series([_record(-1.0)], [hp], "living_room")
     value = series["heating_power"][0]["value"]
     assert value == pytest.approx(-hp.rated_cooling_power)
-    assert value != pytest.approx(hp.cooling_power(outdoor_temp=20.0))
+    # A heat pump is never scaled, so the plant gives the same cooling.
+    assert value == pytest.approx(hp.cooling_power(outdoor_temp=20.0))
 
 
 def test_pe_series_follows_configured_model_map_not_a_power_cap():
@@ -87,9 +88,9 @@ def test_pe_series_follows_configured_model_map_not_a_power_cap():
     assert full_w == pytest.approx(hp.rated_heating_capacity(outdoor))
     assert full_w <= 6300.0
     scaled_half = hp.smooth_thermal_power(0.5, outdoor)
-    assert half_w != pytest.approx(min(scaled_half, 6300.0))
+    assert half_w == pytest.approx(scaled_half)  # power_scale is inert
     assert cool_w == pytest.approx(-0.5 * hp.rated_cooling_power)
-    assert cool_w != pytest.approx(max(hp.smooth_thermal_power(-0.5, outdoor), -hp.rated_cooling_power))
+    assert cool_w == pytest.approx(hp.smooth_thermal_power(-0.5, outdoor))
 
 
 def test_pe_series_electric_heater_ignores_power_scale():
