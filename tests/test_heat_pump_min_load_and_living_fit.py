@@ -20,6 +20,7 @@ from heatingassistant.engine.parameter_lifecycle import (
 from heatingassistant.engine.room_fits import (
     LIVING_FIT,
     LIVING_HEAT_PUMP,
+    LIVING_HEAT_PUMP_SCALED,
     LIVING_MIGRATION,
     MIGRATIONS_KEY,
     apply_living_room_one_node_fit,
@@ -45,7 +46,8 @@ def _mirra_q_part_w(t_out: float, e: float, q7_kw: float = 2.35) -> float:
 
 
 def _pump(floor: float = 0.5, **kw) -> HeatPump:
-    params = dict(LIVING_HEAT_PUMP)
+    """Mirra's SWD-692 pump (3589 W, COP 8.5 at 15.7 degC)."""
+    params = dict(LIVING_HEAT_PUMP_SCALED)
     params.pop("min_load_fraction")
     params.update(kw)
     return HeatPump("Living Room Heater", "Living Room", hvac_mode="heat", min_load_fraction=floor, **params)
@@ -73,10 +75,10 @@ def test_command_zero_still_delivers_the_floor_share():
 
 
 def test_heat_is_command_times_max_electric_power_times_cop():
-    hp = _pump(0.5, power_scale=0.7)
+    hp = _pump(0.5)
     t = 4.0
     cop = hp.cop(t)
-    expected = 0.7 * hp._electric_max * cop * (0.5 + 0.5 * 0.4)
+    expected = hp._electric_max * cop * (0.5 + 0.5 * 0.4)
     assert hp.thermal_power(0.4, t) == pytest.approx(expected, rel=1e-3)
 
 
@@ -115,7 +117,7 @@ def test_floor_applies_when_heating_in_heat_and_cool_mode():
 
 
 def test_display_power_follows_the_floor_and_ignores_the_scale():
-    hp = _pump(0.5, power_scale=0.3)
+    hp = _pump(0.5)
     t = 5.0
     assert hp.display_thermal_power(0.0, t) == pytest.approx(0.5 * hp.rated_heating_capacity(t))
     assert hp.configured_display_power(1.0, t) == pytest.approx(hp.rated_heating_capacity(t))
@@ -157,7 +159,7 @@ def _one_room_sde(floor: float):
     room = Room(name="lr", thermal_mass=200e6, r_external=1 / 42.11, temperature=22.0, setpoint=22.0, internal_gain=-944.4)
     model = HouseModel([room])
     hp = HeatPump(
-        "hp", "lr", max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, hvac_mode="heat", min_load_fraction=floor, power_scale=0.6851
+        "hp", "lr", max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, hvac_mode="heat", min_load_fraction=floor
     )
     return HouseThermalSDE(model, [hp], dt=900.0), hp
 
@@ -178,14 +180,14 @@ def test_planner_gain_is_the_slope_and_matches_a_numerical_derivative():
 
 def test_equilibrium_command_accounts_for_the_heat_at_command_zero():
     sde, hp = _one_room_sde(0.5)
-    t_out = -2.0
+    t_out = 5.0  # inside the command range now the pump is unscaled
     d = sde.disturbance_vector(t_out, {})
     x = np.array([22.0, 0.0])
     p = np.array([])
     u_eq = sde.compute_u_eq(x, d, p, 0.0)
     drift = sde.f(x, u_eq, d, p, 0.0)
-    if 0.0 < u_eq[0] < 1.0:
-        assert drift[0] == pytest.approx(0.0, abs=1e-12)
+    assert 0.0 < u_eq[0] < 1.0  # the floor covers part of the load
+    assert drift[0] == pytest.approx(0.0, abs=1e-12)
     # A command that is not needed (warm outdoors) clips at 0, never below.
     d_warm = sde.disturbance_vector(21.0, {})
     assert sde.compute_u_eq(x, d_warm, p, 0.0)[0] == 0.0
@@ -209,7 +211,7 @@ def _options(room=None, mode="heat", snapshot="november"):
     options = {
         "rooms": [dict(name="Living Room", **(room or NOVEMBER_ROOM)), {"name": "Office", "thermal_mass": 8e6, "r_external": 0.03}],
         "heat_sources": [
-            {"name": "Living Room Heater", "type": "heat_pump", "room": "Living Room", "max_power": 6760.0, "power_scale": 0.15, "hvac_mode": mode}
+            {"name": "Living Room Heater", "type": "heat_pump", "room": "Living Room", "max_power": 6760.0, "hvac_mode": mode}
         ],
         "input_rate_of_movement_penalty": 10.0,
     }
@@ -219,7 +221,7 @@ def _options(room=None, mode="heat", snapshot="november"):
     if snapshot == "november":
         active = {
             "rooms": {"Living Room": {**NOVEMBER_ROOM, "internal_gain": 1550.0, "solar_scale": 0.179, "is_estimated": True}},
-            "sources": {"Living Room Heater": {"power_scale": 0.15}},
+            "sources": {"Living Room Heater": {}},
             "connections": {},
         }
         options["estimated_params"] = {"active": active, "history": [], "rooms": active["rooms"], "sources": active["sources"], "connections": {}}
@@ -232,14 +234,16 @@ def test_migration_moves_the_living_room_once_and_keeps_the_weights():
     assert apply_living_room_one_node_fit(options) is True
     room = options["rooms"][0]
     assert room["thermal_mass"] == 200e6
-    assert room["r_external"] == pytest.approx(1 / 42.11)
+    assert room["r_external"] == pytest.approx(1 / 146.45)
     assert (room["input_rate_of_movement_penalty"], room["soft_constraint_weight"], room["soft_constraint_linear_weight"], room["tracking_weight"]) == (200.0, 250.0, 100.0, 0.0)
     pump = options["heat_sources"][0]
-    assert pump["min_load_fraction"] == 0.5 and pump["power_scale"] == LIVING_FIT["power_scale"]
+    assert pump["min_load_fraction"] == 0.7201 and "power_scale" not in pump
+    assert pump["elec_temp_coeff"] == 0.08079
     active = options["estimated_params"]["active"]
     living = active["rooms"]["Living Room"]
-    assert (living["internal_gain"], living["solar_scale"]) == (-944.4, 2.207)
-    assert active["sources"]["Living Room Heater"]["heat_pump"]["min_load_fraction"] == 0.5
+    assert (living["internal_gain"], living["solar_scale"]) == (82.7, 2.207)
+    assert active["sources"]["Living Room Heater"]["heat_pump"]["min_load_fraction"] == 0.7201
+    assert "power_scale" not in active["sources"]["Living Room Heater"]
     assert options["rooms"][1]["thermal_mass"] == 8e6  # other rooms untouched
     assert LIVING_MIGRATION in options[MIGRATIONS_KEY]
     before = copy.deepcopy(options)
@@ -254,14 +258,13 @@ def test_migration_history_entry_restores_the_november_room_and_pump():
     assert hist[0]["rooms"]["Living Room"]["thermal_mass"] == 200e6
     old = hist[1]
     assert old["rooms"]["Living Room"]["internal_gain"] == 1550.0
-    assert old["sources"]["Living Room Heater"]["power_scale"] == 0.15
+    assert "power_scale" not in old["sources"]["Living Room Heater"]
     assert old["sources"]["Living Room Heater"]["heat_pump"]["min_load_fraction"] == 0.0
     # Revert through the real path: the pump goes back too.
     room = Room(name="Living Room", thermal_mass=200e6, r_external=1 / 42.11, temperature=22.0, setpoint=22.0)
     model = HouseModel([room])
-    pump = HeatPump("Living Room Heater", "Living Room", max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, hvac_mode="heat", min_load_fraction=0.5, power_scale=0.6851)
+    pump = HeatPump("Living Room Heater", "Living Room", max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, hvac_mode="heat", min_load_fraction=0.5)
     revert_parameters(model, [pump], options, 1)
-    assert pump.power_scale == pytest.approx(0.15)
     assert pump.min_load_fraction == 0.0
     assert pump.max_power == 6760.0
     assert model.rooms["Living Room"].thermal_mass == pytest.approx(NOVEMBER_ROOM["thermal_mass"])
@@ -272,12 +275,15 @@ def test_restore_applies_the_stored_pump_model_by_name():
     options = _options()
     apply_living_room_one_node_fit(options)
     room = Room(name="Living Room", thermal_mass=1e6, r_external=0.05, temperature=22.0, setpoint=22.0)
-    pump = HeatPump("Living Room Heater", "Living Room", max_power=6760.0, hvac_mode="heat", power_scale=0.15)
+    pump = HeatPump("Living Room Heater", "Living Room", max_power=6760.0, hvac_mode="heat")
     restore_estimated_parameters(HouseModel([room]), [pump], options["estimated_params"])
-    assert (pump.max_power, pump.cop_rated, pump.cop_temp_ref, pump.min_load_fraction) == (3589.0, 8.5, 15.7, 0.5)
-    assert pump.power_scale == pytest.approx(0.6851)
-    assert pump.thermal_power(0.0, 5.0) == pytest.approx(0.5 * pump.thermal_power(1.0, 5.0))
-    assert _source_snapshot([pump])["Living Room Heater"]["heat_pump"]["min_load_fraction"] == 0.5
+    assert (pump.max_power, pump.cop_rated, pump.cop_temp_ref, pump.min_load_fraction) == (2340.4, 5.859, 7.0, 0.7201)
+    assert pump.elec_temp_coeff == pytest.approx(0.08079)
+    assert pump.thermal_power(0.0, 5.0) == pytest.approx(0.7201 * pump.thermal_power(1.0, 5.0))
+    snap = _source_snapshot([pump])["Living Room Heater"]
+    assert snap["heat_pump"]["min_load_fraction"] == 0.7201
+    assert snap["heat_pump"]["elec_temp_coeff"] == pytest.approx(0.08079)
+    assert "power_scale" not in snap
 
 
 def test_migration_skips_a_room_someone_else_changed():
@@ -304,7 +310,7 @@ def test_live_farum_set_migrates_from_heat_cool():
     November capacity, because ``apply_living_room_fit`` never wrote the
     snapshot back onto the room list. The snapshot still has the November
     gains. The pump is heat-and-cool, 6760 W, COP 5.2 at 7 degC, with no
-    ``min_load_fraction`` or ``power_scale`` key.
+    ``min_load_fraction`` key. A new install now gets the meter fit.
     """
 
     options = {
@@ -342,7 +348,7 @@ def test_live_farum_set_migrates_from_heat_cool():
                 "is_estimated": True,
             }
         },
-        "sources": {"Living Room Heater": {"power_scale": 0.15}},
+        "sources": {"Living Room Heater": {}},
         "connections": {},
         "source": "holdout-2026-11-08-12",
     }
@@ -358,15 +364,15 @@ def test_live_farum_set_migrates_from_heat_cool():
     assert apply_living_room_one_node_fit(options) is True
     room = options["rooms"][0]
     assert room["thermal_mass"] == 200e6
-    assert room["r_external"] == pytest.approx(1 / 42.11)
+    assert room["r_external"] == pytest.approx(1 / 146.45)
     assert (room["input_rate_of_movement_penalty"], room["tracking_weight"]) == (200.0, 0.0)
     pump = options["heat_sources"][0]
     assert pump["hvac_mode"] == "heat_cool"  # mode is left alone
-    assert pump["min_load_fraction"] == 0.5
-    assert pump["power_scale"] == LIVING_FIT["power_scale"]
+    assert pump["min_load_fraction"] == LIVING_HEAT_PUMP["min_load_fraction"]
+    assert "power_scale" not in pump
     assert pump["max_power"] == LIVING_HEAT_PUMP["max_power"]
     living = options["estimated_params"]["active"]["rooms"]["Living Room"]
-    assert (living["internal_gain"], living["solar_scale"]) == (-944.4, 2.207)
+    assert (living["internal_gain"], living["solar_scale"]) == (LIVING_FIT["internal_gain"], 2.207)
     assert LIVING_MIGRATION in options[MIGRATIONS_KEY]
 
     hist = options[PARAMETER_HISTORY_KEY]
@@ -374,7 +380,7 @@ def test_live_farum_set_migrates_from_heat_cool():
     assert old["rooms"]["Living Room"]["internal_gain"] == 1550.0
     assert old["rooms"]["Living Room"]["thermal_mass"] == pytest.approx(13_293_529.957768452)
     prev_pump = old["sources"]["Living Room Heater"]
-    assert prev_pump["power_scale"] == 0.15
+    assert "power_scale" not in prev_pump
     assert prev_pump["heat_pump"]["max_power"] == 6760.0
     assert prev_pump["heat_pump"]["cop_rated"] == 5.2
     assert prev_pump["heat_pump"]["cop_temp_ref"] == 7.0
@@ -392,7 +398,6 @@ def test_live_farum_set_migrates_from_heat_cool():
         cop_temp_ref=15.7,
         hvac_mode="heat",
         min_load_fraction=0.5,
-        power_scale=0.6851,
     )
     revert_parameters(model, [hp], options, 1)
     assert hp.hvac_mode == "heat_cool"
@@ -400,7 +405,6 @@ def test_live_farum_set_migrates_from_heat_cool():
     assert hp.cop_rated == 5.2
     assert hp.cop_temp_ref == 7.0
     assert hp.min_load_fraction == 0.0
-    assert hp.power_scale == pytest.approx(0.15)
     assert model.rooms["Living Room"].thermal_mass == pytest.approx(13_293_529.957768452)
     assert model.rooms["Living Room"].internal_gain == 1550.0
 
@@ -428,7 +432,7 @@ def _migrated_pump() -> HeatPump:
     options = _options()
     apply_living_room_one_node_fit(options)
     (pump,) = _build_heat_sources(options["heat_sources"])
-    assert isinstance(pump, HeatPump) and pump.min_load_fraction == 0.5
+    assert isinstance(pump, HeatPump) and pump.min_load_fraction == 0.7201
     return pump
 
 
@@ -436,10 +440,10 @@ def _living_room(temperature: float) -> Room:
     return Room(
         name="Living Room",
         thermal_mass=200e6,
-        r_external=1 / 42.11,
+        r_external=1 / 146.45,
         temperature=temperature,
         setpoint=22.0,
-        internal_gain=-944.4,
+        internal_gain=82.7,
         solar_scale=2.207,
         comfort_offset=2.0,
     )

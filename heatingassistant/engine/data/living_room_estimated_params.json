@@ -16,7 +16,6 @@
       "type": "heat_pump",
       "room": "Living Room",
       "max_power": 9000.0,
-      "power_scale": 1.5,
       "hvac_mode": "heat"
     }
   ],
@@ -34,9 +33,7 @@
         }
       },
       "sources": {
-        "Heat pump": {
-          "power_scale": 0.15
-        }
+        "Heat pump": {}
       },
       "estimated_at": "2026-11-15T00:00:00+00:00",
       "source": "holdout-2026-11-08-12"
@@ -55,9 +52,7 @@
           }
         },
         "sources": {
-          "Heat pump": {
-            "power_scale": 1.5
-          }
+          "Heat pump": {}
         },
         "estimated_at": "2026-09-26T00:00:00+00:00",
         "source": "ml"

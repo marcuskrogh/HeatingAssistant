@@ -49,11 +49,9 @@ from heatingassistant.engine.simulation.model_patch import build_sim_model
 from heatingassistant.engine.history.plot_series import identification_aux_series
 from heatingassistant.engine.simulation.sysid_helpers import (
     compute_open_loop_rmse_by_horizon,
-    effective_heater_scales,
     extract_sim_room_params,
     merge_per_room_into_sysid_results,
     optimal_t_wall_for_window,
-    patched_heat_sources,
 )
 from heatingassistant.engine.sysid import run_sysid_simulation
 from heatingassistant.persistence import save_config
@@ -378,17 +376,6 @@ def _persist_runtime_config(runtime: Any) -> None:
         save_state()
 
 
-def _sources_by_room(runtime: Any, heater_scales: Mapping[str, Any]) -> dict[str, dict[str, float]]:
-    by_room: dict[str, dict[str, float]] = {}
-    for source in _heat_sources(runtime):
-        room = getattr(source, "room", None)
-        name = getattr(source, "name", None)
-        if room is None or name is None or name not in heater_scales:
-            continue
-        by_room.setdefault(str(room), {})[str(name)] = float(heater_scales[name])
-    return by_room
-
-
 def _merge_ml_result(runtime: Any, result: Mapping[str, Any], horizon_hours: float | None) -> None:
     dt = _dt(runtime)
     horizon_steps = max(1, int(float(horizon_hours) * 3600.0 / dt)) if horizon_hours else None
@@ -396,9 +383,7 @@ def _merge_ml_result(runtime: Any, result: Mapping[str, Any], horizon_hours: flo
     solar_scales = result.get("estimated_solar_scales", {}) or {}
     envelope_splits = result.get("estimated_envelope_splits", {}) or {}
     t_wall_initial = result.get("estimated_t_wall_initial", {}) or {}
-    heater_scales = result.get("estimated_heater_scales", {}) or {}
     inter_room_r = result.get("estimated_inter_room_r", {}) or {}
-    sources_by_room = _sources_by_room(runtime, heater_scales)
 
     for room_name, params in dict(result.get("estimated_params", {}) or {}).items():
         existing = dict(getattr(runtime, "sysid_results", {}).get(room_name, {}))
@@ -428,14 +413,9 @@ def _merge_ml_result(runtime: Any, result: Mapping[str, Any], horizon_hours: flo
         }
         if room_connections:
             existing["estimated_inter_room_r"] = room_connections
-        if room_name in sources_by_room:
-            existing["heater_scales"] = sources_by_room[room_name]
         if horizon_steps is not None:
             existing["horizon_steps"] = horizon_steps
         runtime.sysid_results[room_name] = existing
-    runtime._last_identified_heater_scales = {
-        str(name): float(value) for name, value in dict(heater_scales).items()
-    }
 
 
 def pe_job_snapshot(runtime: Any) -> dict[str, Any]:
@@ -707,10 +687,7 @@ async def handle_run_sysid_simulation(runtime: Any, data: Mapping[str, Any]) -> 
 
     room_names = _room_names(runtime)
     room_params = extract_sim_room_params(values, room_names)
-    heater_scales = effective_heater_scales(
-        values, getattr(runtime, "_last_identified_heater_scales", {})
-    )
-    sim_heat_sources = patched_heat_sources(_heat_sources(runtime), heater_scales)
+    sim_heat_sources = list(_heat_sources(runtime))
 
     sigma_w = float(values.get("sigma_w", runtime.options.get(const.CONF_SIGMA_W, const.DEFAULT_SIGMA_W)))
     sigma_v = float(values.get("sigma_v", runtime.options.get(const.CONF_SIGMA_V, const.DEFAULT_SIGMA_V)))
@@ -779,13 +756,10 @@ async def handle_run_open_loop_simulation(runtime: Any, data: Mapping[str, Any])
     sigma_w = float(values.get("sigma_w", runtime.options.get(const.CONF_SIGMA_W, const.DEFAULT_SIGMA_W)))
     sigma_v = float(values.get("sigma_v", runtime.options.get(const.CONF_SIGMA_V, const.DEFAULT_SIGMA_V)))
     room_params = extract_sim_room_params(values, room_names)
-    heater_scales = effective_heater_scales(
-        values, getattr(runtime, "_last_identified_heater_scales", {})
-    )
-    base_heat_sources = patched_heat_sources(_heat_sources(runtime), heater_scales)
+    base_heat_sources = list(_heat_sources(runtime))
 
     system = None
-    if room_params or heater_scales:
+    if room_params:
         sim_model = build_sim_model(_model(runtime), room_params, room_names)
         system = _house_thermal_sde(
             sim_model,
@@ -934,10 +908,7 @@ async def handle_get_pe_inputs(runtime: Any, data: Mapping[str, Any]) -> dict[st
         window_end=values.get("window_end"),
         horizon_hours=float(horizon_hours) if horizon_hours is not None else None,
     )
-    heater_scales = effective_heater_scales(
-        values, getattr(runtime, "_last_identified_heater_scales", {})
-    )
-    sources = patched_heat_sources(_heat_sources(runtime), heater_scales)
+    sources = list(_heat_sources(runtime))
     series = identification_aux_series(
         history,
         sources,
@@ -984,7 +955,6 @@ async def handle_store_identified_parameters(runtime: Any, data: Mapping[str, An
         solar_scale=float(values["solar_scale"]) if values.get("solar_scale") is not None else None,
         c_air_fraction=float(values["c_air_fraction"]) if values.get("c_air_fraction") is not None else None,
         r_aw_fraction=float(values["r_aw_fraction"]) if values.get("r_aw_fraction") is not None else None,
-        heater_scales=dict(values["heater_scales"]) if isinstance(values.get("heater_scales"), Mapping) else None,
         ua_open=float(values["ua_open"]) if values.get("ua_open") not in (None, "") else None,
     )
     _persist_runtime_config(runtime)

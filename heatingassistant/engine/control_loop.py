@@ -80,6 +80,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
         self._last_predictions: list[dict[str, float]] = []
         self._last_linearised_predictions: list[dict[str, float]] = []
         self._last_heating_schedule: list[dict[str, float]] = []
+        self._last_power_trace: list[dict[str, dict[str, Any]]] = []
         self._last_outdoor_forecast: list[float] = []
         self._last_solar_forecast: list[dict[str, float]] = []
         self._last_price_forecast: list[float] = []
@@ -335,6 +336,10 @@ class ControlEngine(BuildMixin, PreviewMixin):
                     dict(item) for item in self._last_linearised_predictions
                 ],
                 "heating_schedule": [dict(item) for item in self._last_heating_schedule],
+                "power_trace": [
+                    {room: dict(values) for room, values in item.items()}
+                    for item in self._last_power_trace
+                ],
                 "outdoor_forecast": list(self._last_outdoor_forecast),
                 "solar_forecast": [dict(item) for item in self._last_solar_forecast],
                 "price_forecast": list(self._last_price_forecast),
@@ -504,6 +509,25 @@ class ControlEngine(BuildMixin, PreviewMixin):
                 )
         return {name: 0.0 for name in self.model.rooms}
 
+    def room_heating_capacity(self, room: str, outdoor_temp: float) -> float | None:
+        """Heat [W] at full command for ``room`` at ``outdoor_temp``.
+
+        Sum over the room's sources; ``None`` when the room has none. The same
+        value the plant uses, so plots and controller bounds agree.
+        """
+
+        total = 0.0
+        found = False
+        for source in self.heat_sources:
+            if str(source.room) != str(room):
+                continue
+            found = True
+            try:
+                total += float(source.rated_heating_capacity(float(outdoor_temp)))
+            except Exception:  # pragma: no cover - defensive
+                total += float(source.max_power)
+        return round(total, 1) if found else None
+
     def room_power_meta(
         self, outdoor_temp: float | None = None
     ) -> dict[str, dict[str, float]]:
@@ -559,6 +583,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
             self._last_predictions = snap["predictions"]
             self._last_linearised_predictions = snap["linearised_predictions"]
             self._last_heating_schedule = snap["heating_schedule"]
+            self._last_power_trace = snap.get("power_trace", [])
             self._last_outdoor_forecast = snap["outdoor_forecast"]
             self._last_solar_forecast = snap["solar_forecast"]
             self._last_price_forecast = snap["price_forecast"]
@@ -572,6 +597,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
             self._last_predictions = []
             self._last_linearised_predictions = []
             self._last_heating_schedule = []
+            self._last_power_trace = []
             self._last_outdoor_forecast = []
             self._last_solar_forecast = []
             self._last_price_forecast = []
@@ -726,7 +752,6 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
             "room": room,
             "max_power": max_power,
             "heater_entity": source_cfg.get("heater_entity"),
-            "power_scale": _as_float(source_cfg.get("power_scale"), 1.0),
             "emitter_time_constant": emitter_tau,
         }
         try:
@@ -762,6 +787,9 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
                         ),
                         min_load_fraction=_as_float(
                             source_cfg.get(const.CONF_SOURCE_MIN_LOAD_FRACTION), 0.0
+                        ),
+                        elec_temp_coeff=_as_float(
+                            source_cfg.get(const.CONF_SOURCE_ELEC_TEMP_COEFF), 0.0
                         ),
                     )
                 )

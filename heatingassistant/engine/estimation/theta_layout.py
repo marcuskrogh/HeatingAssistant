@@ -14,16 +14,17 @@ class _ThetaLayout:
         [ log_mass_1..n
           log_r_ext_1..n
           q_int_1..n
-          log_alpha_{s_k} for s_k in identifiable_sources
           log_r_ij_{p_k} for p_k in identifiable_pairs
           log_solar_{i_k} for i_k in identifiable_solar
           ua_open_{i_k}  for i_k in identifiable_ua       (linear space, ≥ 0) ]
 
     The first three blocks always exist (one entry per room); the gated
-    blocks are present only for the rooms / sources / pairs that passed
-    their identifiability gates, so an old 3n-element θ remains a valid
-    layout with all gates closed.  ``ua_open`` is appended last so
-    HouseThermalSDE.f offsets for q_int / α stay at ``3n``.
+    blocks are present only for the rooms / pairs that passed their
+    identifiability gates, so an old 3n-element θ remains a valid layout
+    with all gates closed.  ``ua_open`` is appended last.
+
+    There is no heater-scale block: heat comes only from each source's
+    configured model, so a mismatch is carried by the room parameters.
 
     Split fractions and ``t_wall_init`` are not identified (live plant is
     1R1C).  ``identifiable_splits`` / ``n_wall_segs`` are accepted and
@@ -33,7 +34,6 @@ class _ThetaLayout:
     def __init__(
         self,
         n_rooms: int,
-        identifiable_sources: List[int],
         identifiable_pairs: List[Tuple[int, int]],
         identifiable_solar: Optional[List[int]] = None,
         identifiable_splits: Optional[List[int]] = None,
@@ -41,7 +41,6 @@ class _ThetaLayout:
         n_wall_segs: int = 1,
     ) -> None:
         self.n_rooms = n_rooms
-        self.identifiable_sources = list(identifiable_sources)
         self.identifiable_pairs = list(identifiable_pairs)
         self.identifiable_solar = list(identifiable_solar or [])
         # 1R1C: envelope splits and wall ICs are not in θ.
@@ -58,8 +57,6 @@ class _ThetaLayout:
         self.idx_t_wall_init = (3 * n, 3 * n)
 
         off = 3 * n
-        self.idx_log_alpha = (off, off + len(identifiable_sources))
-        off = self.idx_log_alpha[1]
         self.idx_log_r_ij = (off, off + len(identifiable_pairs))
         off = self.idx_log_r_ij[1]
         self.idx_log_solar = (off, off + len(self.identifiable_solar))
@@ -108,8 +105,6 @@ class _ThetaLayout:
         a, b = self.idx_q_int
         q_int = theta[a:b]
         t_wall_init = np.zeros(0, dtype=float)
-        a, b = self.idx_log_alpha
-        log_alpha = theta[a:b]
         a, b = self.idx_log_r_ij
         log_r_ij = theta[a:b]
         a, b = self.idx_log_solar
@@ -117,7 +112,7 @@ class _ThetaLayout:
         c_air = np.zeros(0, dtype=float)
         r_aw = np.zeros(0, dtype=float)
         return (
-            log_mass, log_r, q_int, t_wall_init, log_alpha, log_r_ij,
+            log_mass, log_r, q_int, t_wall_init, log_r_ij,
             log_solar, c_air, r_aw,
         )
 

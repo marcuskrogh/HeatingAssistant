@@ -58,6 +58,7 @@ from heatingassistant.engine.solar_model import coerce_solar_gain_smoothing_tau_
 from heatingassistant.engine.living_room_fit import apply_living_room_fit
 from heatingassistant.engine.room_fits import (
     apply_living_room_one_node_fit,
+    apply_no_power_scale,
     apply_office_erik_fits,
 )
 from heatingassistant.engine.parameter_lifecycle import (
@@ -203,6 +204,8 @@ class HeatingRuntime(
             save_config(self.data_dir, self.options)
         if apply_living_room_one_node_fit(self.options):
             save_config(self.data_dir, self.options)
+        if apply_no_power_scale(self.options):
+            save_config(self.data_dir, self.options)
         self.control_engine = ControlEngine(self.options)
         self.control_engine.restore_solar_lpf_runtime(
             filt=self.state.get(const.STATE_SOLAR_GAIN_FILT),
@@ -211,7 +214,6 @@ class HeatingRuntime(
         self._restore_estimated_parameters()
         self.sysid_results: dict[str, Any] = {}
         self.open_loop_results: dict[str, Any] = {}
-        self._last_identified_heater_scales: dict[str, float] = {}
         self._last_pe_fit: dict[str, Any] | None = None
         # HA entity catalog published by the thin bridge for Ingress pickers
         # (SWD-271). Not persisted — refreshed over MQTT when the bridge starts.
@@ -982,6 +984,8 @@ class HeatingRuntime(
             save_config(self.data_dir, self.options)
         if apply_living_room_one_node_fit(self.options):
             save_config(self.data_dir, self.options)
+        if apply_no_power_scale(self.options):
+            save_config(self.data_dir, self.options)
         now_enabled = bool(self.options.get("system_enabled", False))
         if now_enabled and not was_enabled:
             self._anchor_schedule_epoch(time.time())
@@ -1266,16 +1270,6 @@ class HeatingRuntime(
         """Return the industrial panel's controller-configuration snapshot."""
 
         parameter_history = self._parameter_history_for_ui()
-        current_heater_scales: dict[str, dict[str, Any]] = {}
-        for source in self.control_engine.heat_sources:
-            name = getattr(source, "name", None)
-            if name is None:
-                continue
-            room_name = str(getattr(source, "room", ""))
-            current_heater_scales[str(name)] = {
-                "room_slug": self._room_slug(room_name),
-                "power_scale": float(getattr(source, "power_scale", 1.0)),
-            }
         config = {
             const.CONF_MPC_MODE: const.coerce_mpc_mode(
                 self.options.get(const.CONF_MPC_MODE, const.DEFAULT_MPC_MODE)
@@ -1341,7 +1335,6 @@ class HeatingRuntime(
                     const.DEFAULT_PARAMETER_ESTIMATION_HORIZON_HOURS,
                 )
             ),
-            "current_heater_scales": current_heater_scales,
         }
         return config
 
@@ -1449,6 +1442,7 @@ class HeatingRuntime(
             snapshot=snapshot,
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            room_capacity=self.control_engine.room_heating_capacity,
             control_trajectory=trajectory,
         )
 
@@ -1553,6 +1547,7 @@ class HeatingRuntime(
             snapshot=snapshot,
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            room_capacity=self.control_engine.room_heating_capacity,
             control_trajectory=trajectory,
         )
 

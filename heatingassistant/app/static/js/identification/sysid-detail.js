@@ -198,15 +198,7 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
 
   let latestState = state;
 
-  // Per-source heater-scale inputs, keyed by source name. Built lazily from the
-  // sources configured in this room (read from the config sensor, which may
-  // load asynchronously) so each heater scale is an ordinary editable parameter
-  // applied together with the rest.
-  const heaterScaleInputs = {};
-  let heaterInputsBuilt = false;
-
-  // All user-editable parameter fields (heater-scale inputs are appended once
-  // they are built by ensureHeaterScaleInputs).
+  // All user-editable parameter fields.
   const paramInputs = [
     thermalMassInput, rExternalInput, internalGainInput, solarScaleInput,
     sigmaWInput, sigmaVInput, horizonInput,
@@ -232,7 +224,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
 
   // Tracks locked parameters (those held fixed during parameter estimation).
   // Keys for room params: 'thermal_mass', 'r_external', etc.
-  // Keys for heater scales: 'heater_scale:<source_name>'.
   // Initialised from localStorage so locks survive page reloads.
   const lockedParams = _loadLocks();
 
@@ -270,7 +261,7 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   });
 
   // Build the locked_params payload for the estimate_parameters_ml service call.
-  // Per-room params are keyed by room slug; heater scales by source name.
+  // Per-room params are keyed by room slug.
   function buildLockedParams() {
     const result = {};
     const roomParamInputs = {
@@ -282,12 +273,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
     for (const [param, inp] of Object.entries(roomParamInputs)) {
       if (lockedParams.has(param)) {
         result[param] = { [roomSlug]: parseFloat(inp.value) };
-      }
-    }
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      if (lockedParams.has(`heater_scale:${srcName}`)) {
-        result.heater_scales = result.heater_scales || {};
-        result.heater_scales[srcName] = parseFloat(inp.value);
       }
     }
     return Object.keys(result).length > 0 ? result : undefined;
@@ -311,13 +296,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       : {};
     const historyAttrs = historyRooms[roomSlug] || {};
     const modelAttrs = { ...historyAttrs, ...filteredAttrs };
-    const heaterScales = {};
-    const currentScales = configAttrs.current_heater_scales || {};
-    for (const [srcName, info] of Object.entries(currentScales)) {
-      if (info.room_slug === roomSlug && info.power_scale != null) {
-        heaterScales[srcName] = info.power_scale;
-      }
-    }
     appliedParams = {
       thermal_mass: modelAttrs.thermal_mass ?? DEFAULTS.thermal_mass,
       r_external: modelAttrs.r_external ?? DEFAULTS.r_external,
@@ -326,16 +304,10 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       sigma_w: configAttrs.sigma_w ?? DEFAULTS.sigma_w,
       sigma_v: configAttrs.sigma_v ?? DEFAULTS.sigma_v,
       horizon_hours: configAttrs.parameter_estimation_horizon_hours ?? DEFAULTS.horizon_hours,
-      heater_scales: heaterScales,
     };
   }
 
   function collectCurrentParams() {
-    const heaterScales = {};
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      const val = parseFloat(inp.value);
-      if (isFinite(val)) heaterScales[srcName] = val;
-    }
     return {
       thermal_mass: parseFloat(thermalMassInput.value),
       r_external: parseFloat(rExternalInput.value),
@@ -344,7 +316,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       sigma_w: parseFloat(sigmaWInput.value),
       sigma_v: parseFloat(sigmaVInput.value),
       horizon_hours: parseFloat(horizonInput.value),
-      heater_scales: heaterScales,
     };
   }
 
@@ -354,13 +325,7 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       'thermal_mass', 'r_external', 'internal_gain', 'solar_scale',
       'sigma_w', 'sigma_v', 'horizon_hours',
     ];
-    if (scalarKeys.some((key) => !valuesEqual(current[key], applied[key]))) return true;
-    const appliedScales = applied.heater_scales || {};
-    const currentScales = current.heater_scales || {};
-    const scaleKeys = new Set([...Object.keys(appliedScales), ...Object.keys(currentScales)]);
-    return [...scaleKeys].some(
-      (key) => !valuesEqual(currentScales[key], appliedScales[key]),
-    );
+    return scalarKeys.some((key) => !valuesEqual(current[key], applied[key]));
   }
 
   function hasPendingChanges() {
@@ -401,15 +366,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
         pending && !valuesEqual(current[key], appliedParams[key]),
       );
     }
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      inp.classList.toggle(
-        'form-input--modified',
-        pending && !valuesEqual(
-          current.heater_scales[srcName],
-          appliedParams.heater_scales?.[srcName],
-        ),
-      );
-    }
   }
 
   function revertToApplied() {
@@ -421,10 +377,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
     sigmaWInput.value = appliedParams.sigma_w;
     sigmaVInput.value = appliedParams.sigma_v;
     horizonInput.value = appliedParams.horizon_hours;
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      const scale = appliedParams.heater_scales?.[srcName];
-      if (scale != null) inp.value = scale;
-    }
     userEditing = false;
     updatePendingIndicators();
     setStatus(actionStatusEl, '', '');
@@ -556,16 +508,10 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   // Collect every parameter field currently shown in the panel into the
   // service-data payload used by the EKF reconstruction and open-loop
   // simulation.  Per-room thermal-model parameters are keyed as
-  // ``<param>_<room_slug>`` (matching the backend's _extract_sim_room_params);
-  // the per-source heater scales are passed as a ``heater_scales`` map.  This
-  // makes both simulations reflect exactly what the user has entered, with no
+  // ``<param>_<room_slug>`` (matching the backend's _extract_sim_room_params).
+  // This makes both simulations reflect exactly what the user has entered, with no
   // need to click Apply first.
   function collectSimParams() {
-    const heaterScales = {};
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      const val = parseFloat(inp.value);
-      if (isFinite(val)) heaterScales[srcName] = val;
-    }
     const params = {
       room_name: roomSlug,
       sigma_w: parseFloat(sigmaWInput.value),
@@ -588,7 +534,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       params.horizon_hours = parseFloat(horizonInput.value);
     }
 
-    if (Object.keys(heaterScales).length) params.heater_scales = heaterScales;
     if (selectedDatasetId) params.dataset_id = selectedDatasetId;
     return params;
   }
@@ -637,80 +582,16 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       if (sysidAttrs?.horizon_hours != null) horizonInput.value = sysidAttrs.horizon_hours;
     }
 
-    ensureHeaterScaleInputs(st);
-    // Seed each heater-scale input from the currently applied power scale.
-    const currentScales = configAttrs.current_heater_scales || {};
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      const info = currentScales[srcName];
-      if (info && info.power_scale != null) inp.value = info.power_scale;
-    }
     if (!userEditing) {
       captureAppliedParams(st);
     }
     updatePendingIndicators();
   }
 
-  // The heat sources in this room are read from the config sensor's
-  // ``current_heater_scales`` map ({source: {room_slug, power_scale}}).  Build
-  // one ordinary editable input per source the first time that map is
-  // available; nothing special, just another row in the parameter list.
-  function ensureHeaterScaleInputs(st) {
-    if (heaterInputsBuilt) return;
-    const listEl = container.querySelector('#heater-scales-list');
-    if (!listEl) return;
-    const configAttrs = st[CONFIG_ENTITY]?.attributes || {};
-    // current_heater_scales is null/undefined until the config sensor reports.
-    // Once it's an object (even {}) the config is loaded.
-    const rawScales = configAttrs.current_heater_scales;
-    if (rawScales == null) {
-      // Config not loaded yet — try again on the next update.
-      return;
-    }
-    const currentScales = rawScales;
-    const sources = Object.entries(currentScales).filter(
-      ([, info]) => info.room_slug === roomSlug
-    );
-    if (sources.length === 0) {
-      // Config is loaded but no heaters for this room — mark as done so we
-      // don't keep re-running on every state update.
-      listEl.innerHTML = '<span class="form-hint">No heaters configured for this room.</span>';
-      heaterInputsBuilt = true;
-      return;
-    }
-    listEl.innerHTML = '';
-    for (const [srcName, info] of sources) {
-      const inputId = `param-heater-scale-${srcName.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-      const group = document.createElement('div');
-      group.className = 'form-group';
-      group.innerHTML = `
-        <div class="form-group__header">
-          <label class="form-label" for="${inputId}">${srcName}</label>
-          <button class="param-lock-btn" title="Lock: hold fixed during parameter estimation">Fix</button>
-        </div>
-        <input class="form-input" type="number" id="${inputId}"
-          step="0.01" min="0" value="${info.power_scale ?? DEFAULTS.heater_scale}">
-        <span class="form-hint">&times; &mdash; heater power scale (1.0 = rated power)</span>
-      `;
-      listEl.appendChild(group);
-      const inp = group.querySelector('input');
-      const lockBtn = group.querySelector('.param-lock-btn');
-      heaterScaleInputs[srcName] = inp;
-      inp.addEventListener('input', () => {
-        userEditing = true;
-        updatePendingIndicators();
-      });
-      const heaterKey = `heater_scale:${srcName}`;
-      _applyLockVisual(heaterKey, inp, lockBtn);
-      lockBtn.addEventListener('click', () => toggleLock(heaterKey, inp, lockBtn));
-      paramInputs.push(inp);
-    }
-    heaterInputsBuilt = true;
-  }
-
   // After an ML dry-run the coordinator writes the full identified parameter
   // set into sysid_results and fires async_update_listeners(), so the sysid
   // sensor attributes carry the freshly estimated values.  Populate every
-  // parameter field (including the per-source heater scales) from them.
+  // parameter field from them.
   function formatRmseKpi(val) {
     return val != null ? formatNumber(val, 3) + ' °C' : '—';
   }
@@ -812,13 +693,7 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   }
 
   function peInputOpts() {
-    const heaterScales = {};
-    for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-      const val = parseFloat(inp.value);
-      if (isFinite(val)) heaterScales[srcName] = val;
-    }
     const base = { roomSlug };
-    if (Object.keys(heaterScales).length) base.heaterScales = heaterScales;
     if (selectedDatasetId) return { ...base, datasetId: selectedDatasetId };
     if (windowMode === 'custom' && windowStartInput.value && windowEndInput.value) {
       const startTs = new Date(windowStartInput.value).getTime() / 1000;
@@ -953,21 +828,12 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   // Populate the editable parameter fields from a stored history entry's room
   // data, for review before Apply. Mirrors the dataset "Load" affordance but for
   // parameter snapshots — it never applies anything to the live model.
-  function loadParamsFromHistory(roomData, sources) {
+  function loadParamsFromHistory(roomData) {
     if (roomData.thermal_mass != null) thermalMassInput.value = roomData.thermal_mass;
     if (roomData.r_external != null) rExternalInput.value = roomData.r_external;
     if (roomData.internal_gain != null) internalGainInput.value = roomData.internal_gain;
     if (roomData.solar_scale != null) solarScaleInput.value = roomData.solar_scale;
     if (roomData.ua_open != null && uaOpenInput) uaOpenInput.value = roomData.ua_open;
-    ensureHeaterScaleInputs(latestState);
-    if (sources && typeof sources === 'object') {
-      for (const [srcName, info] of Object.entries(sources)) {
-        const scale = info && typeof info === 'object' ? info.power_scale : info;
-        if (heaterScaleInputs[srcName] != null && scale != null) {
-          heaterScaleInputs[srcName].value = scale;
-        }
-      }
-    }
     // Loaded values are pending review; protect them from state-sync resets.
     userEditing = true;
     updatePendingIndicators();
@@ -1079,7 +945,7 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
     resultsListEl.querySelectorAll('[data-load]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const entry = rows.find((row) => String(row.id) === String(btn.dataset.load));
-        if (entry) loadParamsFromHistory(entry.rooms?.[roomSlug] || {}, entry.sources);
+        if (entry) loadParamsFromHistory(entry.rooms?.[roomSlug] || {});
       });
     });
     resultsListEl.querySelectorAll('[data-del]').forEach((btn) => {
@@ -1147,17 +1013,12 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
     }
   }
 
-  // Apply Parameters: persist the full model parameter set (including the
-  // per-source heater scales) plus the stochastic params to the system.
+  // Apply Parameters: persist the full model parameter set plus the
+  // stochastic params to the system.
   btnApplyParams.addEventListener('click', async () => {
     setStatus(actionStatusEl, 'Applying parameters…', 'running');
     btnApplyParams.disabled = true;
     try {
-      const heaterScales = {};
-      for (const [srcName, inp] of Object.entries(heaterScaleInputs)) {
-        const val = parseFloat(inp.value);
-        if (isFinite(val)) heaterScales[srcName] = val;
-      }
       const uaOpen = parseFloat(uaOpenInput.value);
       await storeIdentifiedParameters(hass, {
         room_name: roomSlug,
@@ -1166,7 +1027,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
         internal_gain: parseFloat(internalGainInput.value),
         solar_scale: parseFloat(solarScaleInput.value),
         ...(Number.isFinite(uaOpen) ? { ua_open: uaOpen } : {}),
-        ...(Object.keys(heaterScales).length ? { heater_scales: heaterScales } : {}),
         source: 'manual',
       });
       await updateEstimationParams(hass, {
@@ -1195,7 +1055,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
     sigmaWInput.value = DEFAULTS.sigma_w;
     sigmaVInput.value = DEFAULTS.sigma_v;
     horizonInput.value = DEFAULTS.horizon_hours;
-    for (const inp of Object.values(heaterScaleInputs)) inp.value = DEFAULTS.heater_scale;
     // Defaults are pending review; protect them from state-sync resets.
     userEditing = true;
     updatePendingIndicators();
@@ -1304,10 +1163,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       if (!userEditing && !paramInputs.some((inp) => inp === focused)) {
         populateFromState(roomSlug, newState);
       } else {
-        // Even while the user is editing, make sure the per-source heater-scale
-        // inputs get built once the config sensor (which lists the room's
-        // sources) becomes available.  This never overwrites existing values.
-        ensureHeaterScaleInputs(newState);
         updatePendingIndicators();
       }
       renderEkfResults(roomSlug, newState);

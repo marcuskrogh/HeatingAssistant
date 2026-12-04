@@ -65,15 +65,16 @@ def test_placeholder_rooms_get_the_fits_and_heater_nameplate() -> None:
     erik = _by_name(options["rooms"], ERIK_ROOM)
     assert office["thermal_mass"] == pytest.approx(8.0e6)
     assert 1.0 / office["r_external"] == pytest.approx(32.5)
-    assert erik["thermal_mass"] == pytest.approx(1.169e6)
-    assert 1.0 / erik["r_external"] == pytest.approx(7.1546, rel=1e-3)
-    assert erik["connections"] == [{"room": "Living Room", "r_value": pytest.approx(1 / 121.06)}]
+    # No heater scale: the room carries the panel's dead band (1.169e6 / 0.806).
+    assert erik["thermal_mass"] == pytest.approx(1.169e6 / 0.806)
+    assert 1.0 / erik["r_external"] == pytest.approx(8.880, rel=1e-3)
+    assert erik["connections"] == [{"room": "Living Room", "r_value": pytest.approx(1 / 150.27)}]
     heaters = options["heat_sources"]
     assert _by_name(heaters, "Office Heater")["max_power"] == 1300.0
-    assert _by_name(heaters, "Office Heater")["power_scale"] == 1.0
-    assert _by_name(heaters, "Erik Heater")["power_scale"] == pytest.approx(0.806)
+    assert _by_name(heaters, "Erik Heater")["max_power"] == 1300.0
+    for heater in heaters:
+        assert "power_scale" not in heater
     # The heat pump is never touched.
-    assert "power_scale" not in _by_name(heaters, "Living Room Heater")
     assert _by_name(heaters, "Living Room Heater")["max_power"] == 6765.0
     active = options["estimated_params"]["active"]["rooms"]
     assert active[OFFICE_ROOM]["internal_gain"] == pytest.approx(511.0)
@@ -135,20 +136,20 @@ def test_planner_uses_the_fits_and_history_reverts() -> None:
     )
     model = engine.model
     capacity = np.asarray(model._C, dtype=float)
-    assert capacity.tolist() == pytest.approx([13_293_529.96, 8.0e6, 1.169e6], rel=1e-6)
+    assert capacity.tolist() == pytest.approx([13_293_529.96, 8.0e6, 1.169e6 / 0.806], rel=1e-6)
     assert model.rooms[OFFICE_ROOM].internal_gain == pytest.approx(511.0)
     assert model.rooms[ERIK_ROOM].connections[0].connected_room == "Living Room"
     gains = {s.name: s._gain for s in engine.heat_sources if hasattr(s, "_gain")}
     assert gains["Office Heater"] == pytest.approx(1300.0)
-    assert gains["Erik Heater"] == pytest.approx(1300.0 * 0.806)
+    assert gains["Erik Heater"] == pytest.approx(1300.0)
     # Time constants: office 69 h, Erik's room about 2 h (one-node, with neighbour).
     office_tau = model.time_constant(OFFICE_ROOM) / 3600.0
     assert office_tau == pytest.approx(69.0, rel=0.02)
     erik_tau = model.time_constant(ERIK_ROOM) / 3600.0
     assert 1.5 < erik_tau < 3.0
     # Plausibility: full heater raises Erik's room by roughly 8 K over its neighbour.
-    erik_ua = 7.1546 + 121.06
-    assert 1300.0 * 0.806 / erik_ua == pytest.approx(8.2, abs=0.3)
+    erik_ua = 8.880 + 150.27
+    assert 1300.0 / erik_ua == pytest.approx(8.2, abs=0.3)
     # The earlier set (placeholders) is the first history entry; revert restores it.
     revert_parameters(engine.model, engine.heat_sources, options, 0)
     assert float(engine.model.rooms[OFFICE_ROOM].thermal_mass) == pytest.approx(2_500_000.0)

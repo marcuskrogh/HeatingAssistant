@@ -37,7 +37,6 @@ const ROOM_METRICS = [
 
 const HEATER_METRICS = [
   '_control_action',
-  '_heater_scale',
   '_energy_total',
   '_cop',
 ];

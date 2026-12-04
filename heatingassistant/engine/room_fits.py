@@ -18,7 +18,9 @@ What is stored
   to the parameter history with the room's old placeholder values, so
   ``revert_parameters`` restores the room parameters. The heater scale and
   the Erik's-room connection stay as written.
-* The non-heat-pump heater of the room (a heat pump is never touched): nameplate 1300 W and a ``power_scale``.
+* The non-heat-pump heater of the room (a heat pump is never touched): nameplate 1300 W.
+  There is no heater scale (removed 4 Dec 2026): a model mismatch is carried
+  by the room parameters.
 * Erik's room only: its per-room controller penalties (see ``ERIK_PENALTIES``).
 
 Office (heater: 1300 W resistive, efficiency 1)
@@ -39,12 +41,13 @@ Erik's room (heater: 1300 W resistive panel, no heat below command 0.1)
 
     Dead-band heat: the panel gives Q(u) = 1300 (u - 0.1) / 0.9 W for
     u >= 0.1, else 0. The planner and the Kalman filter are linear in the
-    command, so the dead band is carried as the least-squares linear gain over
-    the recorded commands, sum(u Q) / sum(u^2) = 0.806 of nameplate
-    (power_scale 0.806 on 1300 W). The actuation layer already sends the idle
-    command for u < 0.1 (``CLIMATE_THERMOSTAT_IDLE_BELOW_U``). The linear
-    nameplate model instead gives 0.79 K / 0.86 K error against 0.74 K / 0.85 K
-    for the dead-band-equivalent gain.
+    command. The 3 Dec set carried the dead band as a heater scale 0.806
+    (least-squares linear gain sum(u Q) / sum(u^2)). Heaters are no longer
+    scaled (4 Dec 2026), so the room carries it instead: with the plain
+    nameplate panel, capacity 1.4504 MJ/K (1.169 / 0.806) and conductances
+    refitted on the same criterion (outdoor 8.880 W/K, living room 150.27 W/K)
+    give the same error as the scaled set (0.74 K at 6 h, 0.85 K at 36 h).
+    Keeping the 3 Dec room with the plain panel gave 0.79 K / 0.86 K.
 """
 
 from __future__ import annotations
@@ -105,11 +108,12 @@ OFFICE_FIT: dict[str, Any] = {
     "r_external": 1.0 / 32.5,
     "internal_gain": 511.0,
     "solar_scale": 0.0,
-    "power_scale": 1.0,
     "source": "mirra-swd-693",
 }
 
-ERIK_FIT: dict[str, Any] = {
+#: Erik's Room as written by the 3 Dec migration (heater scale 0.806). Kept to
+#: recognise that set; ``apply_no_power_scale`` moves it to ``ERIK_FIT``.
+ERIK_FIT_SCALED: dict[str, Any] = {
     "thermal_mass": 1.169e6,
     "r_external": 1.0 / _ERIK_OUTDOOR_W_PER_K,
     "internal_gain": 0.0,
@@ -119,8 +123,24 @@ ERIK_FIT: dict[str, Any] = {
     "source": "mirra-swd-694",
 }
 
+_ERIK_NAMEPLATE_CAPACITY = 1.169e6 / _ERIK_DEADBAND_LINEAR_GAIN
+_ERIK_NAMEPLATE_OUTDOOR_W_PER_K = 8.880
+_ERIK_NAMEPLATE_LIVING_W_PER_K = 150.27
 
-#: Living Room, Mirra SWD-692 (``docs/rooms``, evidence/swd-692, ``oe-c200``).
+#: Erik's Room with the plain 1300 W panel (no heater scale).
+ERIK_FIT: dict[str, Any] = {
+    "thermal_mass": _ERIK_NAMEPLATE_CAPACITY,
+    "r_external": 1.0 / _ERIK_NAMEPLATE_OUTDOOR_W_PER_K,
+    "internal_gain": 0.0,
+    "solar_scale": 0.0,
+    "living_room_r_value": 1.0 / _ERIK_NAMEPLATE_LIVING_W_PER_K,
+    "source": "nameplate-refit-2026-12-04",
+}
+
+
+#: Living Room, Mirra SWD-692 (``docs/rooms``, evidence/swd-692, ``oe-c200``),
+#: as written by the 3 Dec migration. Kept to recognise that set;
+#: ``apply_no_power_scale`` moves it to the meter fit below.
 #: One node with the capacity fixed at 200 MJ/K (the data only fix ratios), loss
 #: conductance 42.11 W/K, heat fraction eta 0.6851 (stored as the heat pump's
 #: ``power_scale``), solar scale 2.207, unexplained heat -944.4 W. Heat pump
@@ -133,7 +153,7 @@ ERIK_FIT: dict[str, Any] = {
 #: 69 W RMS on a mean of 1674 W. Mirra's COP also rises at part load, which a
 #: map linear in the command cannot hold, so full-command heat is 4 to 15 %
 #: high and heat at command 0 is up to 8 % low.
-LIVING_FIT: dict[str, Any] = {
+LIVING_FIT_SCALED: dict[str, Any] = {
     "thermal_mass": 200.0e6,
     "r_external": 1.0 / 42.11,
     "internal_gain": -944.4,
@@ -141,12 +161,46 @@ LIVING_FIT: dict[str, Any] = {
     "power_scale": 0.6851,
     "source": "mirra-swd-692",
 }
-LIVING_HEAT_PUMP: dict[str, float] = {
+LIVING_HEAT_PUMP_SCALED: dict[str, float] = {
     "max_power": 3589.0,
     "cop_rated": 8.5,
     "cop_temp_ref": 15.7,
     "min_load_fraction": 0.5,
 }
+
+#: Living Room heat pump re-fitted to the meter (``sensor.heat_pump_energi``,
+#: hourly, 8-24 Nov 2026 train, 25 Nov-1 Dec test), with no power scale.
+#: Electrical draw P = 399.5 W x (0.72 + 0.28 u) x (1 + 0.0808 (7 - T_out)):
+#: daily RMSE 34 W train / 63 W test (R^2 0.86 / 0.70), energy ratio 1.00 /
+#: 0.94. The COP curve is the same Carnot curve as ``LIVING_HEAT_PUMP``
+#: (8.5 at 15.7 degC = 5.86 at 7 degC): the meter and room temperatures do not
+#: identify COP (held-out error is flat for COP 2.6 to 5.9 at 7 degC).
+#: Applied together with ``LIVING_METER_FIT_ROOM`` (the heat roughly doubles
+#: against the scaled set).
+LIVING_HEAT_PUMP_METER_FIT: dict[str, float] = {
+    "max_power": 2340.4,
+    "cop_rated": 5.859,
+    "cop_temp_ref": 7.0,
+    "min_load_fraction": 0.7201,
+    "elec_temp_coeff": 0.08079,
+}
+#: Room set that keeps the living-room heat balance with the meter fit:
+#: loss conductance 146.45 W/K and internal gain +82.7 W absorb the extra
+#: modelled heat (mean 2311 W against 1183 W), capacity and solar unchanged.
+#: Free-run RMSE on the test week 0.91 / 1.38 / 0.42 K at 4 / 12 / 24 h,
+#: against 0.92 / 1.40 / 0.43 K for the live 2026.12.4 set.
+LIVING_METER_FIT_ROOM: dict[str, Any] = {
+    "thermal_mass": 200.0e6,
+    "r_external": 1.0 / 146.45,
+    "internal_gain": 82.7,
+    "solar_scale": 2.207,
+    "source": "meter-fit-2026-12-04",
+}
+
+#: The sets the living-room migration writes (3 Dec migration on a new
+#: install; ``apply_no_power_scale`` on an install that already has it).
+LIVING_FIT: dict[str, Any] = LIVING_METER_FIT_ROOM
+LIVING_HEAT_PUMP: dict[str, float] = LIVING_HEAT_PUMP_METER_FIT
 
 #: Living-room parameter sets that this migration replaces: the placeholder,
 #: the 26 September fit, the November fit (``living_room_fit``), and the stock
@@ -272,7 +326,7 @@ def _fit_heaters(options: MutableMapping[str, Any], name: str, fit: Mapping[str,
             # A heat pump keeps its outdoor-temperature-dependent COP model.
             continue
         source["max_power"] = _NAMEPLATE_W
-        source["power_scale"] = float(fit["power_scale"])
+        source.pop("power_scale", None)
 
 
 def _fit_room_config(room: dict[str, Any], fit: Mapping[str, Any], rooms: list[Any]) -> None:
@@ -376,11 +430,10 @@ def _living_heat_pumps(options: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _heat_pump_entry(source: Mapping[str, Any], scale: float) -> dict[str, Any]:
-    """Snapshot entry of one heat pump: scale plus its own heat model."""
+def _heat_pump_entry(source: Mapping[str, Any]) -> dict[str, Any]:
+    """Snapshot entry of one heat pump: its own heat model."""
 
     return {
-        "power_scale": float(scale),
         "room": LIVING_ROOM,
         "kind": "HeatPump",
         "heat_pump": {
@@ -390,6 +443,7 @@ def _heat_pump_entry(source: Mapping[str, Any], scale: float) -> dict[str, Any]:
                 7.0 if source.get("cop_temp_ref") is None else source["cop_temp_ref"]
             ),
             "min_load_fraction": float(source.get("min_load_fraction") or 0.0),
+            "elec_temp_coeff": float(source.get("elec_temp_coeff") or 0.0),
             "hvac_mode": str(source.get("hvac_mode") or "heat"),
         },
     }
@@ -409,9 +463,8 @@ def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
     pump, is left alone and not marked, so the migration can still run later.
 
     Written: room ``thermal_mass`` and ``r_external``; the active snapshot's
-    ``internal_gain``, ``solar_scale`` and, per heat pump, ``power_scale`` plus
-    the pump's own model (``heat_pump`` entry); and the same pump fields in the
-    heat-source config. The previous active set goes to the front of the
+    ``internal_gain`` and ``solar_scale``; per heat pump its own model
+    (``heat_pump`` entry); and the same pump fields in the heat-source config. The previous active set goes to the front of the
     parameter history with the pump's earlier values, so ``revert_parameters``
     brings back both the room and the pump. Per-room controller weights are
     not touched. Returns True when ``options`` changed.
@@ -464,15 +517,10 @@ def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
     new_sources = dict(active_sources)
     for pump in pumps:
         name = str(pump.get("name"))
-        old = active_sources.get(name)
-        old_scale = (
-            float(old.get("power_scale")) if isinstance(old, Mapping) and old.get("power_scale") is not None
-            else float(pump.get("power_scale") or 1.0)
-        )
-        previous_sources[name] = _heat_pump_entry(pump, old_scale)
-        pump["power_scale"] = float(fit["power_scale"])
+        previous_sources[name] = _heat_pump_entry(pump)
+        pump.pop("power_scale", None)
         pump.update(LIVING_HEAT_PUMP)
-        new_sources[name] = _heat_pump_entry(pump, fit["power_scale"])
+        new_sources[name] = _heat_pump_entry(pump)
     previous["sources"] = previous_sources
 
     room["thermal_mass"] = float(fit["thermal_mass"])
@@ -493,7 +541,7 @@ def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
             "rooms": new_rooms,
             "sources": new_sources,
             "estimated_at": _FIT_TIME,
-            "source": "mirra-swd-692",
+            "source": str(fit["source"]),
         }
     )
     history = list(raw.get("history") or [])
@@ -507,9 +555,282 @@ def apply_living_room_one_node_fit(options: MutableMapping[str, Any]) -> bool:
             "sources": new_sources,
             "connections": dict(new_active.get("connections") or {}),
             "estimated_at": _FIT_TIME,
-            "source": "mirra-swd-692",
+            "source": str(fit["source"]),
         }
     )
     options[CONF_ESTIMATED_PARAMS] = snapshot
     _sync_explicit_history(options, active, new_active, previous)
+    return True
+
+
+# ---------------------------------------------------------------------------
+# 4 Dec 2026: no heater scale
+# ---------------------------------------------------------------------------
+
+NO_SCALE_MIGRATION = "no_power_scale_2026-12-04"
+_NO_SCALE_TIME = "2026-12-04T00:00:00+00:00"
+_NO_SCALE_SOURCE = "no-power-scale-2026-12-04"
+
+
+def _connection_key(a: str, b: str) -> str:
+    first, second = sorted((str(a), str(b)))
+    return f"{first}:{second}"
+
+
+def _living_r_value(room: Mapping[str, Any]) -> float | None:
+    for conn in room.get("connections") or []:
+        if isinstance(conn, Mapping) and conn.get("room") == LIVING_ROOM:
+            try:
+                return float(conn.get("r_value"))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _is_scaled_living_set(
+    room: Mapping[str, Any], snap_room: Any, pumps: list[dict[str, Any]]
+) -> bool:
+    """The live set written on 3 Dec (heat pump scaled by 0.6851)."""
+
+    if not (
+        _close(room.get("thermal_mass"), LIVING_FIT_SCALED["thermal_mass"], 1e-4)
+        and _close(room.get("r_external"), LIVING_FIT_SCALED["r_external"], 1e-4)
+    ):
+        return False
+    if isinstance(snap_room, Mapping) and snap_room.get("internal_gain") is not None:
+        if not _close(snap_room.get("internal_gain"), LIVING_FIT_SCALED["internal_gain"], 1e-3):
+            return False
+    if not pumps:
+        return False
+    return all(
+        _close(p.get("max_power"), LIVING_HEAT_PUMP_SCALED["max_power"], 1e-4)
+        and _close(p.get("cop_rated"), LIVING_HEAT_PUMP_SCALED["cop_rated"], 1e-4)
+        and _close(p.get("cop_temp_ref"), LIVING_HEAT_PUMP_SCALED["cop_temp_ref"], 1e-4)
+        for p in pumps
+    )
+
+
+def _erik_heaters(options: Mapping[str, Any]) -> list[dict[str, Any]]:
+    sources = options.get(CONF_HEAT_SOURCES)
+    if not isinstance(sources, list):
+        return []
+    return [
+        s
+        for s in sources
+        if isinstance(s, dict)
+        and s.get("room") == ERIK_ROOM
+        and str(s.get("type") or SOURCE_TYPE_ELECTRIC) != SOURCE_TYPE_HEAT_PUMP
+    ]
+
+
+def _is_scaled_erik_set(room: Mapping[str, Any], heaters: list[dict[str, Any]]) -> bool:
+    """Erik's Room as written on 3 Dec (1300 W panel scaled by 0.806)."""
+
+    if not (
+        _close(room.get("thermal_mass"), ERIK_FIT_SCALED["thermal_mass"], 1e-4)
+        and _close(room.get("r_external"), ERIK_FIT_SCALED["r_external"], 1e-4)
+    ):
+        return False
+    r_living = _living_r_value(room)
+    if r_living is None or not _close(r_living, ERIK_FIT_SCALED["living_room_r_value"], 1e-4):
+        return False
+    if len(heaters) != 1:
+        return False
+    return _close(heaters[0].get("power_scale"), ERIK_FIT_SCALED["power_scale"], 1e-4)
+
+
+def _strip_scale(entry: Any) -> Any:
+    if isinstance(entry, dict):
+        entry.pop("power_scale", None)
+    return entry
+
+
+def drop_power_scale(options: MutableMapping[str, Any]) -> bool:
+    """Remove every stored ``power_scale`` from the config and active set.
+
+    Heat sources have no scale any more. Old parameter-history entries keep
+    their values as a record; restoring one ignores the key. True when
+    ``options`` changed.
+    """
+
+    changed = False
+    for source in options.get(CONF_HEAT_SOURCES) or []:
+        if isinstance(source, dict) and "power_scale" in source:
+            source.pop("power_scale")
+            changed = True
+    raw = options.get(CONF_ESTIMATED_PARAMS)
+    if isinstance(raw, dict):
+        blocks = [raw.get("sources")]
+        active = raw.get("active")
+        if isinstance(active, dict):
+            blocks.append(active.get("sources"))
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            for entry in block.values():
+                if isinstance(entry, dict) and "power_scale" in entry:
+                    entry.pop("power_scale")
+                    changed = True
+    return changed
+
+
+def apply_no_power_scale(options: MutableMapping[str, Any]) -> bool:
+    """Move rooms that relied on a heater scale to unscaled sets, once.
+
+    * Living Room on the 3 Dec set (heat pump scaled by 0.6851): the pump gets
+      the meter fit (``LIVING_HEAT_PUMP_METER_FIT``) and the room the matching
+      balance (``LIVING_METER_FIT_ROOM``). ``hvac_mode`` is not touched.
+    * Erik's Room on the 3 Dec set (panel scaled by 0.806): the room gets the
+      nameplate refit (``ERIK_FIT``).
+
+    The previous active set goes to the front of the parameter history (one
+    Revert entry for both rooms and the pump). A room on any other set is left
+    alone. Then every stored ``power_scale`` is dropped. The marker is written
+    on the first run, so a later start does not run it again. True when
+    ``options`` changed.
+    """
+
+    rooms = options.get(CONF_ROOMS)
+    if not isinstance(rooms, list):
+        return False
+    done = list(options.get(MIGRATIONS_KEY) or [])
+    if NO_SCALE_MIGRATION in done:
+        return drop_power_scale(options)
+
+    raw = options.get(CONF_ESTIMATED_PARAMS)
+    raw = raw if isinstance(raw, Mapping) else {}
+    active = _active_from_snapshot(raw)
+    active_rooms = active.get("rooms") if isinstance(active.get("rooms"), Mapping) else {}
+    active_sources = active.get("sources") if isinstance(active.get("sources"), Mapping) else {}
+    active_connections = (
+        active.get("connections") if isinstance(active.get("connections"), Mapping) else {}
+    ) or (raw.get("connections") if isinstance(raw.get("connections"), Mapping) else {})
+
+    previous = {k: v for k, v in active.items() if k != "history"}
+    previous_rooms = {k: dict(v) for k, v in dict(active_rooms or {}).items() if isinstance(v, Mapping)}
+    previous_sources = {k: dict(v) for k, v in dict(active_sources or {}).items() if isinstance(v, Mapping)}
+    previous_connections = dict(active_connections or {})
+    new_rooms = {k: dict(v) for k, v in previous_rooms.items()}
+    new_sources = {k: dict(v) for k, v in previous_sources.items()}
+    new_connections = dict(previous_connections)
+    applied = False
+
+    living = next((r for r in rooms if isinstance(r, dict) and r.get("name") == LIVING_ROOM), None)
+    if living is not None:
+        pumps = [
+            p
+            for p in _living_heat_pumps(options)
+            if str(p.get("hvac_mode") or "heat") in ("heat", "heat_cool")
+        ]
+        snap_room = (active_rooms or {}).get(LIVING_ROOM)
+        if _is_scaled_living_set(living, snap_room, pumps):
+            prev_room = dict(snap_room) if isinstance(snap_room, Mapping) else {}
+            prev_room.update(
+                {
+                    "thermal_mass": float(living["thermal_mass"]),
+                    "r_external": float(living["r_external"]),
+                }
+            )
+            prev_room.setdefault("internal_gain", LIVING_FIT_SCALED["internal_gain"])
+            prev_room.setdefault("solar_scale", LIVING_FIT_SCALED["solar_scale"])
+            previous_rooms[LIVING_ROOM] = prev_room
+            for pump in pumps:
+                name = str(pump.get("name"))
+                entry = _heat_pump_entry(pump)
+                scale = pump.get("power_scale")
+                if scale is not None:
+                    entry["power_scale"] = float(scale)  # record of the old set
+                previous_sources[name] = entry
+                pump.pop("power_scale", None)
+                pump.update(LIVING_HEAT_PUMP_METER_FIT)  # hvac_mode untouched
+                new_sources[name] = _heat_pump_entry(pump)
+            fit = LIVING_METER_FIT_ROOM
+            living["thermal_mass"] = float(fit["thermal_mass"])
+            living["r_external"] = float(fit["r_external"])
+            new_rooms[LIVING_ROOM] = {
+                "thermal_mass": float(fit["thermal_mass"]),
+                "r_external": float(fit["r_external"]),
+                "internal_gain": float(fit["internal_gain"]),
+                "solar_scale": float(fit["solar_scale"]),
+                "is_estimated": True,
+                "estimated_at": _NO_SCALE_TIME,
+                "estimation_source": str(fit["source"]),
+            }
+            applied = True
+
+    erik = next((r for r in rooms if isinstance(r, dict) and r.get("name") == ERIK_ROOM), None)
+    if erik is not None:
+        heaters = _erik_heaters(options)
+        if _is_scaled_erik_set(erik, heaters):
+            key = _connection_key(ERIK_ROOM, LIVING_ROOM)
+            old_r = _living_r_value(erik)
+            snap_erik = (active_rooms or {}).get(ERIK_ROOM)
+            prev_room = dict(snap_erik) if isinstance(snap_erik, Mapping) else {}
+            prev_room.update(
+                {
+                    "thermal_mass": float(erik["thermal_mass"]),
+                    "r_external": float(erik["r_external"]),
+                }
+            )
+            prev_room.setdefault("internal_gain", ERIK_FIT_SCALED["internal_gain"])
+            prev_room.setdefault("solar_scale", ERIK_FIT_SCALED["solar_scale"])
+            previous_rooms[ERIK_ROOM] = prev_room
+            if old_r is not None:
+                previous_connections[key] = float(old_r)
+            heater = heaters[0]
+            heater_name = str(heater.get("name"))
+            prev_heater = dict(previous_sources.get(heater_name) or {})
+            prev_heater.update({"room": ERIK_ROOM, "power_scale": float(heater["power_scale"])})
+            previous_sources[heater_name] = prev_heater
+            heater.pop("power_scale", None)
+            _fit_room_config(erik, ERIK_FIT, rooms)
+            new_rooms[ERIK_ROOM] = {
+                "thermal_mass": float(ERIK_FIT["thermal_mass"]),
+                "r_external": float(ERIK_FIT["r_external"]),
+                "internal_gain": float(ERIK_FIT["internal_gain"]),
+                "solar_scale": float(ERIK_FIT["solar_scale"]),
+                "is_estimated": True,
+                "estimated_at": _NO_SCALE_TIME,
+                "estimation_source": str(ERIK_FIT["source"]),
+            }
+            new_connections[key] = float(ERIK_FIT["living_room_r_value"])
+            new_sources.setdefault(heater_name, {"room": ERIK_ROOM})
+            applied = True
+
+    done.append(NO_SCALE_MIGRATION)
+    options[MIGRATIONS_KEY] = done
+    if applied:
+        previous["rooms"] = previous_rooms
+        previous["sources"] = previous_sources
+        previous["connections"] = previous_connections
+        previous.setdefault("source", active.get("source") or "previous")
+        for entry in new_sources.values():
+            _strip_scale(entry)
+        new_active = {k: v for k, v in active.items() if k != "history"}
+        new_active.update(
+            {
+                "rooms": new_rooms,
+                "sources": new_sources,
+                "connections": new_connections,
+                "estimated_at": _NO_SCALE_TIME,
+                "source": _NO_SCALE_SOURCE,
+            }
+        )
+        history = list(raw.get("history") or [])
+        history.insert(0, previous)
+        snapshot = dict(raw)
+        snapshot.update(
+            {
+                "active": new_active,
+                "history": history[:_MAX_PARAMETER_HISTORY],
+                "rooms": new_rooms,
+                "sources": new_sources,
+                "connections": new_connections,
+                "estimated_at": _NO_SCALE_TIME,
+                "source": _NO_SCALE_SOURCE,
+            }
+        )
+        options[CONF_ESTIMATED_PARAMS] = snapshot
+        _sync_explicit_history(options, active, new_active, previous)
+    drop_power_scale(options)
     return True
