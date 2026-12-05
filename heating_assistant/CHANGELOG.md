@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.6
+
+- On the Parameter estimation page, loading a stored dataset and then running Open loop, Open loop simulation, or EKF reconstruction uses that dataset. The plots already followed the loaded set; the run had kept the live window.
+
 # 2026.12.5
 
 - Heaters have no scaling term any more (`power_scale` is removed for every heat source). A stored value is dropped on load. Parameter estimation no longer fits a heater scale; a mismatch is carried by the room parameters.
