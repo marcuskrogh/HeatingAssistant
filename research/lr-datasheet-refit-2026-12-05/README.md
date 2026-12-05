@@ -171,7 +171,34 @@ Internal gain is held at 600 W and solar at 1.0.
 
 ## 7. Planner weights (200 / 250 / 100 / 0)
 
-Closed-loop check with the app planner on the proposed plant: see section 7 of the report (results added when the runs finish).
+I checked the weights in closed loop with HeatingAssistant's own planner (`closed_loop.py`). This is not Mirra: Mirra's Living Room plant does not have the datasheet pump yet.
+
+The test plant:
+
+- the proposed room set with the datasheet pump;
+- the Erik's Room link, with measured Erik's Room temperatures;
+- logged outdoor temperatures;
+- 24 h from 2 Dec 04:00 Copenhagen time;
+- setpoint 26, comfort offset 1 by day and 3 from 22:00 to 05:00;
+- flat price.
+
+The plant uses the planner's own heat map, so this checks tuning only. It does not include the actuator mismatch in section 6.
+
+| Weights (rate / soft / soft-linear / tracking) | Band violation (K·h) | Largest violation (K) | Electricity (kWh) | Heat (kWh) | Command movement (RMS per step) |
+|---|---|---|---|---|---|
+| 200 / 250 / 100 / 0 (live) | 0.77 | 0.34 | 7.33 | 38.6 | 0.052 |
+| 200 / 1000 / 300 / 0 | 0.47 | 0.29 | 7.41 | 38.8 | 0.072 |
+| 50 / 250 / 100 / 0 | 0.64 | 0.30 | 7.45 | 39.2 | 0.067 |
+
+What the runs show:
+
+- **The live weights behave.** By day the planner holds 24.96–24.98 °C, just under the 25 °C band edge, on 2.0–2.3 kW of heat at commands of 0.22–0.28. That heat level matches the meter-derived 2.2 kW, which is a good plausibility check of the model.
+- **Where the violations come from.**
+  - Most come from riding about 0.03 K under the lower edge all day.
+  - The largest single violation is at 05:00, when the band floor steps from 23 to 25 °C. The test passes only the current comfort offset, not the schedule ahead. The app knows its schedule, so in real use it can heat ahead of that step.
+- **Stronger comfort weights help a little.** 1000 / 300 cut the violation by 40 % for 1 % more electricity and more command movement.
+- **No re-tune is needed** for the new model. If Marcus wants the room to sit inside the band rather than on its edge, raise the soft-linear weight (for example to 300). This is a tuning choice, not a fix.
+
 
 ## 8. Proposed Home Assistant configuration (not installed)
 
