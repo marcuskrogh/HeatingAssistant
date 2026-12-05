@@ -197,6 +197,46 @@ LIVING_METER_FIT_ROOM: dict[str, Any] = {
     "source": "meter-fit-2026-12-04",
 }
 
+#: PROPOSED, not applied by any migration (installing needs the owner's yes).
+#: Living Room heat pump from the Mitsubishi MSZ-LN25VG + MUZ-LN25VGHZ
+#: documentation, nothing fitted: capacity 2.3 / 3.2 / 6.3 kW at -25 / -15 /
+#: +7 C, COP 5.52 at 3.2 kW and 7 C (indoor 20 C), approach 8.137 K/kW from the
+#: service-manual rated-frequency table, fixed loss 113.9 W so that the EN
+#: 14825 average-climate SCOP is 5.2, 1.0 kW minimum with Cd 0.25 cycling.
+#: See ``heat_sources/datasheet_hp.py`` and research/lr-datasheet-refit-2026-12-05.
+LIVING_HEAT_PUMP_DATASHEET: dict[str, Any] = {
+    "max_power": 6300.0,
+    "cop_rated": 5.52,
+    "cop_temp_ref": 7.0,
+    "min_load_fraction": 0.0,
+    "elec_temp_coeff": 0.0,
+    "capacity_curve": [[-25.0, 2300.0], [-15.0, 3200.0], [7.0, 6300.0]],
+    "cop_rated_heat": 3200.0,
+    "cop_rating_indoor": 20.0,
+    "cop_indoor_temp": 24.0,
+    "cop_approach_k_per_kw": 8.137,
+    "cop_aux_power": 113.9,
+    "min_heat": 1000.0,
+    "cycling_degradation": 0.25,
+}
+#: PROPOSED room set with that pump: heat from the energy meter through the
+#: datasheet COP, corrected solar (the app computed it at latitude/longitude 0
+#: before 2026.12.2), the live Erik's Room link 150.27 W/K, 8 Nov-4 Dec 2026.
+#: Capacity and loss conductance fitted; solar factor held at the app's medium
+#: west preset (the data do not identify it) and internal gain held at 600 W,
+#: the physical upper estimate (the free fit drifts to about 1.9 kW along a
+#: ridge with the loss conductance, correlation 0.99). Leave-one-block-out free
+#: run error 0.69 / 0.80 K at 6 / 36 h against persistence 0.88 / 1.07 K.
+LIVING_DATASHEET_ROOM: dict[str, Any] = {
+    "thermal_mass": 19.96e6,
+    "r_external": 1.0 / 129.14,
+    "internal_gain": 600.0,
+    "solar_scale": 1.0,
+    "source": "datasheet-refit-2026-12-05",
+}
+#: Live Erik's Room <-> Living Room link (Erik fit, 2026-12-03), 150.27 W/K.
+ERIK_LIVING_LINK_R: float = 0.006654688227856524
+
 #: The sets the living-room migration writes (3 Dec migration on a new
 #: install; ``apply_no_power_scale`` on an install that already has it).
 LIVING_FIT: dict[str, Any] = LIVING_METER_FIT_ROOM

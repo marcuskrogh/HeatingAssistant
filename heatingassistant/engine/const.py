@@ -134,6 +134,16 @@ CONF_SOURCE_TURN_OFF_DEADBAND = "turn_off_deadband"  # deprecated – ignored, k
 CONF_SOURCE_COOLING_COP = "cooling_cop"  # cooling COP (EER) for heat pumps in cooling mode
 CONF_SOURCE_COOLING_EFFICIENCY = "cooling_efficiency"  # fraction of max cooling capacity (0–1) used in dry/cool mode
 CONF_SOURCE_HEATING_EFFICIENCY = "heating_efficiency"  # fraction of max heating capacity (0–1) used in heat mode
+CONF_SOURCE_DATASHEET_KEYS = (
+    "capacity_curve",  # [[T_out C, max heat W], ...]; turns on the datasheet model
+    "cop_rated_heat",  # heat W at which cop_rated is rated (cop_temp_ref outdoor)
+    "cop_rating_indoor",  # indoor C of the COP rating point
+    "cop_indoor_temp",  # indoor C the COP is evaluated at in operation
+    "cop_approach_k_per_kw",  # evaporator approach growth, K per kW of heat
+    "cop_aux_power",  # fixed electrical loss W (fans, controls, inverter)
+    "min_heat",  # minimum modulating heat W; the unit cycles below it
+    "cycling_degradation",  # EN 14825 Cd below min_heat
+)
 CONF_SOURCE_ELEC_TEMP_COEFF = "elec_temp_coeff"  # heat pump: electrical draw change per K below cop_temp_ref, 1/K (0 = flat)
 CONF_SOURCE_MIN_LOAD_FRACTION = "min_load_fraction"  # heat pump in heat mode: share of full-load heat (and electric power) at command 0, 0–0.95
 CONF_SOURCE_EMITTER_TIME_CONSTANT = "emitter_time_constant"  # s, first-order lag between commanded fraction and delivered power (Phase 1 B2)
