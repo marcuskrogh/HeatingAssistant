@@ -252,3 +252,17 @@ def test_forecast_uses_power_trace_fields():
         assert step["max_heating_power_W"] == step["heating_capacity"]
         assert step["electrical_power_W"] == pytest.approx(hp.electrical_power(0.3, t), abs=0.1)
         assert 3.5 <= step["cop"] <= 6.5
+
+
+def test_trace_and_forecast_carry_delivered_heat():
+    """The planned heat is published per step as delivered_thermal_power_W."""
+    hp = _meter_fit_pump()
+    step = HouseThermalSDE.room_power_trace(_trace_system(hp), [0.3], 2.0)[ROOM]
+    assert step["delivered_thermal_power_W"] == pytest.approx(hp.thermal_power(0.3, 2.0), abs=0.1)
+    trace = [
+        HouseThermalSDE.room_power_trace(_trace_system(hp), [0.3], t) for t in _OUTDOOR
+    ]
+    payload, _ = _payload(_snapshot(power_trace=trace), room_capacity=lambda room, t: -1.0)
+    steps = payload["rooms"]["living_room"]["forecast"][1:]
+    for step, t in zip(steps, _OUTDOOR):
+        assert step["delivered_thermal_power_W"] == pytest.approx(hp.thermal_power(0.3, t), abs=0.1)
