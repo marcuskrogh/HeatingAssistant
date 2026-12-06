@@ -52,17 +52,6 @@ def _dfdtheta_step(
 
     D[2 * n + j_idx, j_idx] = 1.0 / C_a
 
-    # Heater scales α (air node).
-    for k_la, s_idx in enumerate(layout.identifiable_sources):
-        src = est._sources[s_idx]
-        i_src = model._room_idx[src.room]
-        u_s = float(u_k[s_idx]) if s_idx < len(u_k) else 0.0
-        u_scaled_s = q["heater_scales"][s_idx] * u_s
-        a0, _ = layout.idx_log_alpha
-        D[a0 + k_la, i_src] = (
-            src.thermal_power(max(0.0, u_scaled_s), T_out) / C_a[i_src]
-        )
-
     # Inter-room resistances (air-to-air).
     r0, _ = layout.idx_log_r_ij
     for k_rij, (pi, pj) in enumerate(layout.identifiable_pairs):
@@ -182,7 +171,7 @@ def _simulation_mse_and_grad(
     # Backward Euler is L-stable, so this is purely for accuracy: at the
     # 900 s sampling interval the 2R2C air node (~300 s) needs a sub-step
     # below its time constant for the heating/cooling transient that
-    # separates heater-scale from thermal-mass to be resolved.  ~300 s
+    # separates heat input from thermal mass to be resolved.  ~300 s
     # sub-steps (3 per 900 s interval) keep the truncation error small while
     # keeping each objective evaluation affordable for the joint multi-room
     # optimisation.

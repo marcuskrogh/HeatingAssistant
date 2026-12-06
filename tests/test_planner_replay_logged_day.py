@@ -1,8 +1,9 @@
 """Replay 13 Nov 05:00 through 14 Nov 05:00 on the planner's own coefficients.
 
-Heat is the metered pump curve at the logged setpoint offset and outdoor
-temperature. Room coefficients are still the November fit with the pump
-base removed from internal gain; the re-identification tightens the error.
+Inputs are the fixture (measured room and outdoor temperature, the app's
+heating-power series, and unscaled solar). Coefficients come from the
+planner model after the persisted parameters are restored, including the
+constant air-heat channel the model uses for the pump's minimum output.
 """
 
 from __future__ import annotations
@@ -54,12 +55,11 @@ def _load_day() -> dict[str, np.ndarray]:
         "t_out": column("T_out"),
         "app_heat_w": column("app_heat_W"),
         "solar_w": column("app_solar_unscaled_W"),
-        "hp_offset": column("hp_offset_K"),
         "hours": hours,
     }
 
 
-def _planner_replay() -> tuple[np.ndarray, np.ndarray]:
+def _planner_coefficients() -> tuple[float, float, float, float, float]:
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     engine = ControlEngine(config)
     restore_estimated_parameters(
@@ -67,42 +67,59 @@ def _planner_replay() -> tuple[np.ndarray, np.ndarray]:
         engine.heat_sources,
         estimated_params_snapshot(config),
     )
-    day = _load_day()
-    source = engine.heat_sources[0]
-    heat = np.array(
-        [
-            source.smooth_thermal_power(
-                source.fraction_from_setpoint_offset(float(offset)),
-                float(outdoor),
-            )
-            for offset, outdoor in zip(day["hp_offset"], day["t_out"])
-        ],
-        dtype=float,
-    )
     sde = engine._controller._control_system
     room = sde._room_list[0]
     n_rooms = int(sde._n_rooms)
     a_out = float(sde._G_d[0, 0])
     b_sol = float(sde._G_d[0, 1])
     inv_c = float(sde._inv_C_cap[0])
-    internal = float(sde._model.rooms[room].internal_gain) * float(sde._G_d[0, 1 + n_rooms])
+    air_heat = float(sde._G_d[0, 1 + n_rooms])
+    internal_gain = float(sde._model.rooms[room].internal_gain)
+    assert not hasattr(engine.heat_sources[0], "power_scale")
+    return a_out, b_sol, inv_c, air_heat * internal_gain
+
+
+def _replay(
+    day: dict[str, np.ndarray],
+    a_out: float,
+    b_sol: float,
+    inv_c: float,
+    q_internal: float,
+    dt: float = 3600.0,
+) -> np.ndarray:
     temperatures = day["t_room"]
     predicted = [float(temperatures[0])]
-    dt = 3600.0
     for k in range(len(temperatures) - 1):
-        heat_rate = heat[k] * inv_c + b_sol * float(day["solar_w"][k]) + internal
+        heat_rate = (
+            float(day["app_heat_w"][k]) * inv_c
+            + b_sol * float(day["solar_w"][k])
+            + q_internal
+        )
         equilibrium = float(day["t_out"][k]) + heat_rate / a_out
         predicted.append(equilibrium + (predicted[-1] - equilibrium) * np.exp(-a_out * dt))
-    return temperatures, np.asarray(predicted, dtype=float), day["hours"]
+    return np.asarray(predicted, dtype=float)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "The packaged November room set (internal_gain 1550 W, UA 110 W/K) was "
+        "fitted with a heat-pump scale of 0.15. Heaters are no longer scaled, so "
+        "this packaged set over-predicts with the unscaled pump. The live room "
+        "moves to LIVING_METER_FIT_ROOM (room_fits.py) instead."
+    ),
+)
 def test_planner_tracks_logged_day() -> None:
-    measured, predicted, hours = _planner_replay()
+    day = _load_day()
+    a_out, b_sol, inv_c, q_internal = _planner_coefficients()
+    predicted = _replay(day, a_out, b_sol, inv_c, q_internal)
+    measured = day["t_room"]
     rmse = float(np.sqrt(np.mean((predicted - measured) ** 2)))
-    night = (hours >= 23) | (hours <= 2)
+    night = (day["hours"] >= 23) | (day["hours"] <= 2)
     measured_rate = float(np.diff(measured)[night[:-1]].mean())
     modelled_rate = float(np.diff(predicted)[night[:-1]].mean())
     assert rmse <= 1.0, f"24 h open-loop error {rmse:.2f} K > 1.0 K"
-    assert abs(modelled_rate - measured_rate) <= 0.25, (
+    assert abs(modelled_rate - measured_rate) <= 0.1, (
         f"night cooling rate off by {modelled_rate - measured_rate:.2f} K/h"
     )

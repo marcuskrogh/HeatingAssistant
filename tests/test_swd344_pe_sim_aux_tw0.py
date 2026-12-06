@@ -237,7 +237,6 @@ def test_open_loop_dataset_path_applies_optimal_tw0(monkeypatch):
         id_history_store=None,
         sysid_results={},
         open_loop_results={},
-        _last_identified_heater_scales={},
         control_engine=SimpleNamespace(
             model=HouseModel([room]),
             heat_sources=[_heater()],
@@ -310,7 +309,7 @@ def test_pe_guides_are_plain_dataset_requirements():
     assert "refreshAuxFromWindow" in detail
     assert "tWallInitialInput.value = '—'" not in detail
     assert "onAuxRefresh" not in detail
-    assert "heaterScales" in detail
+    assert "heaterScales" not in detail
     assert "heating_assistant/get_pe_inputs" in conn
     assert "opts.datasetIds" in conn
-    assert "heater_scales" in conn
+    assert "heater_scales" not in conn

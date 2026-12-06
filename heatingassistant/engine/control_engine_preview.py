@@ -11,6 +11,15 @@ from typing import Any
 
 from . import const
 from .nmpc_timing import timing_from_preview_overrides
+from .room_weights import (
+    PER_ROOM_CONTROLLER_WEIGHTS,
+    coerce_optional_weight,
+    configured_rate_penalty,
+    normalize_rate_penalty_overrides,
+    stamp_room_weight_overrides,
+    weight_from_room_config,
+)
+from .naming import room_slug
 
 _LOGGER = logging.getLogger("heatingassistant.engine.control_loop")
 
@@ -21,6 +30,7 @@ _PREVIEW_TUNING_KEYS = frozenset(
         const.CONF_TRACKING_WEIGHT,
         const.CONF_ENERGY_WEIGHT,
         const.CONF_ENERGY_PRICE_WEIGHT,
+        const.CONF_INPUT_RATE_OF_MOVEMENT_PENALTY,
         const.CONF_SMOOTHING_WEIGHT,
         const.CONF_SOFT_CONSTRAINT_WEIGHT,
         const.CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT,
@@ -39,7 +49,7 @@ _PREVIEW_WEIGHT_DEFAULTS: dict[str, float] = {
     const.CONF_TRACKING_WEIGHT: const.DEFAULT_TRACKING_WEIGHT,
     const.CONF_ENERGY_WEIGHT: const.DEFAULT_ENERGY_WEIGHT,
     const.CONF_ENERGY_PRICE_WEIGHT: const.DEFAULT_ENERGY_PRICE_WEIGHT,
-    const.CONF_SMOOTHING_WEIGHT: const.DEFAULT_SMOOTHING_WEIGHT,
+    const.CONF_INPUT_RATE_OF_MOVEMENT_PENALTY: const.DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY,
     const.CONF_SOFT_CONSTRAINT_WEIGHT: const.DEFAULT_SOFT_CONSTRAINT_WEIGHT,
     const.CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT: const.DEFAULT_SOFT_CONSTRAINT_LINEAR_WEIGHT,
     const.CONF_TERMINAL_WEIGHT: const.DEFAULT_TERMINAL_WEIGHT,
@@ -85,8 +95,8 @@ def _snapshot_from_controller(
             dict(item) for item in list(getattr(controller, "heating_schedule", []) or [])
         ],
         "power_trace": [
-            {room: dict(fields) for room, fields in dict(step).items()}
-            for step in list(getattr(controller, "power_trace", []) or [])
+            {str(room): dict(values) for room, values in dict(item).items()}
+            for item in list(getattr(controller, "power_trace", []) or [])
         ],
         "outdoor_forecast": [
             float(value) for value in list(getattr(controller, "outdoor_forecast", []) or [])
@@ -154,10 +164,7 @@ class PreviewMixin:
                 draft = float(overrides[key])
             except (TypeError, ValueError):
                 return False
-            try:
-                live_v = float(self.config.get(key, default))
-            except (TypeError, ValueError):
-                live_v = float(default)
+            live_v = self._configured_preview_weight(key, default)
             if abs(draft - live_v) > 1e-9:
                 return False
         comfort = overrides.get(const.CONF_COMFORT_OFFSET)
@@ -199,6 +206,47 @@ class PreviewMixin:
             except (TypeError, ValueError):
                 pass
         return float(const.DEFAULT_COMFORT_OFFSET)
+
+    def _configured_preview_weight(self, key: str, default: float) -> float:
+        """Live house penalty, reading the legacy rate-penalty key when needed."""
+
+        if key == const.CONF_INPUT_RATE_OF_MOVEMENT_PENALTY:
+            return configured_rate_penalty(self.config, default)
+        try:
+            return float(self.config.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _room_weight_draft_matches(self, weights: Any) -> bool:
+        """True when a Tuning draft does not change any room penalty."""
+
+        if not isinstance(weights, dict) and not isinstance(weights, Mapping):
+            return True
+        rooms = self.config.get("rooms") or []
+        stored: dict[str, Mapping[str, Any]] = {}
+        if isinstance(rooms, list):
+            for room in rooms:
+                if isinstance(room, Mapping) and isinstance(room.get("name"), str):
+                    stored[room_slug(str(room["name"]))] = room
+                    stored[str(room["name"])] = room
+        for name, room in getattr(self.model, "rooms", {}).items():
+            entry = weights.get(room_slug(str(name)))
+            if entry is None:
+                entry = weights.get(name)
+            if not isinstance(entry, Mapping):
+                continue
+            saved = stored.get(room_slug(str(name))) or stored.get(str(name)) or {}
+            for key in PER_ROOM_CONTROLLER_WEIGHTS:
+                if key not in entry:
+                    continue
+                try:
+                    draft = coerce_optional_weight(entry.get(key))
+                    live = weight_from_room_config(saved, key)
+                except ValueError:
+                    return False
+                if draft != live:
+                    return False
+        return True
 
     def preview_tuning_forecast(
         self,
@@ -260,9 +308,11 @@ class PreviewMixin:
     ) -> _PreparedPreview:
         """Copy the plant under the caller's lock. Does not run the NLP."""
 
+        raw = normalize_rate_penalty_overrides(dict(overrides or {}))
+        room_weights = raw.get("room_controller_weights")
         ov = {
             key: value
-            for key, value in dict(overrides or {}).items()
+            for key, value in raw.items()
             if key in _PREVIEW_TUNING_KEYS and value is not None
         }
         try:
@@ -279,7 +329,9 @@ class PreviewMixin:
             _LOGGER.warning("preview_tuning_forecast: invalid NMPC timing: %s", exc)
             return _PreparedPreview(result={"error": "invalid_nmpc_timing"})
 
-        if self._preview_matches_live(ov, timing):
+        if self._preview_matches_live(ov, timing) and self._room_weight_draft_matches(
+            room_weights
+        ):
             live = self.forecast_snapshot()
             if live.get("predictions"):
                 return _PreparedPreview(result=live)
@@ -296,6 +348,7 @@ class PreviewMixin:
             preview_comfort = float(comfort_override)
             for room in model.rooms.values():
                 room.comfort_offset = preview_comfort
+        stamp_room_weight_overrides(model, room_weights)
         self._stamp_preview_model(model, room_temps, dict(setpoints or {}))
 
         preview_ctrl = self._preview_controller(

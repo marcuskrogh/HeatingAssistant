@@ -69,7 +69,9 @@
       tracking_weight: Number(config.tracking_weight ?? 1.0),
       energy_weight: Number(config.energy_weight ?? 1.0),
       energy_price_weight: Number(config.energy_price_weight ?? 1.0),
-      smoothing_weight: Number(config.smoothing_weight ?? 0.05),
+      input_rate_of_movement_penalty: Number(
+        config.input_rate_of_movement_penalty ?? config.smoothing_weight ?? 0.05,
+      ),
       soft_constraint_weight: Number(config.soft_constraint_weight ?? 10.0),
       soft_constraint_linear_weight: Number(config.soft_constraint_linear_weight ?? 0.0),
       terminal_weight: Number(config.terminal_weight ?? 1.0),
@@ -77,6 +79,7 @@
       update_interval: Number(config.update_interval ?? 900),
       room_schedules: schedules,
       room_comfort_offsets: {},
+      room_controller_weights: {},
       room_enabled: {},
       room_active: {},
       system_enabled: Boolean(config.system_enabled),
@@ -114,6 +117,14 @@
       const temperature = coerceNumber(roomTemps[name]);
       const enabled = room.enabled !== false;
       controllerConfig.room_comfort_offsets[slug] = offset;
+      controllerConfig.room_controller_weights[slug] = {
+        input_rate_of_movement_penalty: coerceNumber(
+          room.input_rate_of_movement_penalty ?? room.smoothing_weight,
+        ),
+        soft_constraint_weight: coerceNumber(room.soft_constraint_weight),
+        soft_constraint_linear_weight: coerceNumber(room.soft_constraint_linear_weight),
+        tracking_weight: coerceNumber(room.tracking_weight),
+      };
       controllerConfig.room_enabled[slug] = enabled;
       controllerConfig.room_active[slug] = enabled;
 

@@ -1140,7 +1140,7 @@ class TestHeatingMPCController:
 
     def test_negative_smoothing_weight_raises(self, two_room):
         model, sources = two_room
-        with pytest.raises(ValueError, match="smoothing_weight"):
+        with pytest.raises(ValueError, match="input rate of movement penalty"):
             HeatingMPCController(model, sources, horizon=2, dt=900,
                                  smoothing_weight=-0.1)
 

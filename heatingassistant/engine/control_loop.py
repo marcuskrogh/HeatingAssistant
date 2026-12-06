@@ -18,6 +18,7 @@ from .control_engine_preview import (  # noqa: F401
 )
 from .heat_sources import ElectricHeater, GenericThermostat, HeatPump, HeatSource
 from .nmpc_timing import persist_sample_timing, timing_from_options
+from .room_weights import weight_from_room_config
 from .thermal_model import HouseModel, Room, RoomConnection, Window
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
         self._last_predictions: list[dict[str, float]] = []
         self._last_linearised_predictions: list[dict[str, float]] = []
         self._last_heating_schedule: list[dict[str, float]] = []
-        self._last_power_trace: list[dict[str, dict[str, float | None]]] = []
+        self._last_power_trace: list[dict[str, dict[str, Any]]] = []
         self._last_outdoor_forecast: list[float] = []
         self._last_solar_forecast: list[dict[str, float]] = []
         self._last_price_forecast: list[float] = []
@@ -336,8 +337,8 @@ class ControlEngine(BuildMixin, PreviewMixin):
                 ],
                 "heating_schedule": [dict(item) for item in self._last_heating_schedule],
                 "power_trace": [
-                    {room: dict(fields) for room, fields in step.items()}
-                    for step in self._last_power_trace
+                    {room: dict(values) for room, values in item.items()}
+                    for item in self._last_power_trace
                 ],
                 "outdoor_forecast": list(self._last_outdoor_forecast),
                 "solar_forecast": [dict(item) for item in self._last_solar_forecast],
@@ -508,6 +509,25 @@ class ControlEngine(BuildMixin, PreviewMixin):
                 )
         return {name: 0.0 for name in self.model.rooms}
 
+    def room_heating_capacity(self, room: str, outdoor_temp: float) -> float | None:
+        """Heat [W] at full command for ``room`` at ``outdoor_temp``.
+
+        Sum over the room's sources; ``None`` when the room has none. The same
+        value the plant uses, so plots and controller bounds agree.
+        """
+
+        total = 0.0
+        found = False
+        for source in self.heat_sources:
+            if str(source.room) != str(room):
+                continue
+            found = True
+            try:
+                total += float(source.rated_heating_capacity(float(outdoor_temp)))
+            except Exception:  # pragma: no cover - defensive
+                total += float(source.max_power)
+        return round(total, 1) if found else None
+
     def room_power_meta(
         self, outdoor_temp: float | None = None
     ) -> dict[str, dict[str, float]]:
@@ -563,7 +583,7 @@ class ControlEngine(BuildMixin, PreviewMixin):
             self._last_predictions = snap["predictions"]
             self._last_linearised_predictions = snap["linearised_predictions"]
             self._last_heating_schedule = snap["heating_schedule"]
-            self._last_power_trace = snap.get("power_trace") or []
+            self._last_power_trace = snap.get("power_trace", [])
             self._last_outdoor_forecast = snap["outdoor_forecast"]
             self._last_solar_forecast = snap["solar_forecast"]
             self._last_price_forecast = snap["price_forecast"]
@@ -695,6 +715,18 @@ def _build_house_model(rooms_cfg: list[Mapping[str, Any]]) -> HouseModel:
                     room_cfg.get("comfort_offset"), const.DEFAULT_COMFORT_OFFSET
                 ),
                 temperature=_as_float(room_cfg.get("temperature"), const.DEFAULT_SETPOINT),
+                input_rate_of_movement_penalty=weight_from_room_config(
+                    room_cfg, const.CONF_INPUT_RATE_OF_MOVEMENT_PENALTY
+                ),
+                soft_constraint_weight=weight_from_room_config(
+                    room_cfg, const.CONF_SOFT_CONSTRAINT_WEIGHT
+                ),
+                soft_constraint_linear_weight=weight_from_room_config(
+                    room_cfg, const.CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT
+                ),
+                tracking_weight=weight_from_room_config(
+                    room_cfg, const.CONF_TRACKING_WEIGHT
+                ),
                 solar_exposure_aperture=aperture,
                 solar_facing=facing,
             )
@@ -720,21 +752,13 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
             "room": room,
             "max_power": max_power,
             "heater_entity": source_cfg.get("heater_entity"),
-            "power_scale": _as_float(source_cfg.get("power_scale"), 1.0),
             "emitter_time_constant": emitter_tau,
         }
         try:
             if source_type == const.SOURCE_TYPE_HEAT_PUMP:
-                metered_raw = source_cfg.get("metered_curve")
-                metered_curve = None
-                if isinstance(metered_raw, Mapping):
-                    from .heat_sources.metered_curve import curve_from_mapping
-
-                    metered_curve = curve_from_mapping(metered_raw)
                 sources.append(
                     HeatPump(
                         **common,
-                        metered_curve=metered_curve,
                         cop_rated=_as_float(source_cfg.get("cop_rated"), const.DEFAULT_COP_RATED),
                         cop_temp_ref=_as_float(
                             source_cfg.get("cop_temp_ref"), const.DEFAULT_COP_TEMP_REF
@@ -760,6 +784,12 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
                         heating_efficiency=_as_float(
                             source_cfg.get("heating_efficiency"),
                             const.DEFAULT_EFFICIENCY,
+                        ),
+                        min_load_fraction=_as_float(
+                            source_cfg.get(const.CONF_SOURCE_MIN_LOAD_FRACTION), 0.0
+                        ),
+                        elec_temp_coeff=_as_float(
+                            source_cfg.get(const.CONF_SOURCE_ELEC_TEMP_COEFF), 0.0
                         ),
                     )
                 )

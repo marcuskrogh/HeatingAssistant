@@ -61,7 +61,6 @@ def _make_coordinator(
             room="living_room",
             current_power=800.0,
             max_power=2000.0,
-            power_scale=0.95,
         )
     ]
     coord = SimpleNamespace(

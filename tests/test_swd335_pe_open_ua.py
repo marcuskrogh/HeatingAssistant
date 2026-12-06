@@ -40,7 +40,7 @@ def _room(**kwargs):
 
 
 def _heater():
-    return ElectricHeater("h", ROOM, 3000.0, power_scale=1.0)
+    return ElectricHeater("h", ROOM, 3000.0)
 
 
 def _history(
@@ -76,10 +76,6 @@ def _theta_with_ua(est: KalmanMLEstimator, layout: _ThetaLayout, ua: float) -> n
         est._log_r_prior,
         est._q_int_prior,
     ]
-    if layout.identifiable_sources:
-        blocks.append(
-            np.array([est._log_alpha_prior_full[s] for s in layout.identifiable_sources])
-        )
     if layout.identifiable_ua:
         blocks.append(np.array([float(ua)] * len(layout.identifiable_ua)))
     theta = np.concatenate(blocks)
@@ -116,11 +112,10 @@ def _capped_scipy(maxiter: int = 8) -> Iterator[None]:
 def test_ua_layout_appends_after_envelope_splits():
     layout = _ThetaLayout(
         n_rooms=1,
-        identifiable_sources=[],
         identifiable_pairs=[],
         identifiable_ua=[0],
     )
-    closed = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+    closed = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
     assert layout.size == closed.size + 1
     assert layout.idx_ua_open == (closed.size, closed.size + 1)
 
@@ -135,7 +130,7 @@ def test_open_ua_gate_requires_segment_minimum():
 def test_few_open_samples_keep_swd322_exclusion():
     """Below N_min the objective still ignores corrupted open-window samples."""
     est = KalmanMLEstimator([_room()], [_heater()], dt=DT)
-    layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+    layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
     theta = _theta_with_ua(est, layout, 0.0)
     clean = _history(40, open_range=(38, 40), corrupt_open=False)
     corrupt = _history(40, open_range=(38, 40), corrupt_open=True)
@@ -149,7 +144,6 @@ def test_identifiable_ua_includes_open_samples_in_objective():
     est = KalmanMLEstimator([_room()], [_heater()], dt=DT)
     layout = _ThetaLayout(
         n_rooms=1,
-        identifiable_sources=[],
         identifiable_pairs=[],
         identifiable_ua=[0],
     )
@@ -191,7 +185,6 @@ def test_true_ua_fits_open_window_plant_better_than_zero():
     est = KalmanMLEstimator([_room()], [_heater()], dt=DT)
     layout = _ThetaLayout(
         n_rooms=1,
-        identifiable_sources=[],
         identifiable_pairs=[],
         identifiable_ua=[0],
     )

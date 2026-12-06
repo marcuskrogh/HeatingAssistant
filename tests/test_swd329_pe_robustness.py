@@ -47,7 +47,6 @@ TRUTH = {
     "thermal_mass": 8.0e6,
     "r_external": 0.025,
     "solar_scale": 1.5,
-    "power_scale": 1.0,
     "c_air_fraction": 0.08,
     "r_aw_fraction": 0.35,
     "internal_gain": 0.0,
@@ -57,7 +56,6 @@ PRIOR = {
     "thermal_mass": 4.0e6,
     "r_external": 0.05,
     "solar_scale": 1.0,
-    "power_scale": 1.0,
     "c_air_fraction": 0.05,
     "r_aw_fraction": 0.25,
     "internal_gain": 0.0,
@@ -101,9 +99,9 @@ def _prior_room() -> Room:
     )
 
 
-def _heater(power_scale: float = 1.0) -> ElectricHeater:
+def _heater() -> ElectricHeater:
     return ElectricHeater(
-        name=HEATER, room=ROOM, max_power=2000.0, power_scale=power_scale,
+        name=HEATER, room=ROOM, max_power=2000.0,
     )
 
 
@@ -183,14 +181,14 @@ def simulate_history(
     rng = np.random.default_rng(seed)
     room = _truth_room()
     model = HouseModel([room])
-    heater = _heater(TRUTH["power_scale"])
+    heater = _heater()
     ua = WIN_UA[win]
     recs: List[Dict[str, Any]] = []
     for k in range(n_steps):
         duty, solar = _excitation(k)
         tout = 2.0 + 4.0 * math.sin(2.0 * math.pi * k / 96.0)
         ta = float(model.rooms[ROOM].temperature)
-        q_heat = duty * heater.max_power * heater.efficiency * TRUTH["power_scale"]
+        q_heat = duty * heater.max_power * heater.efficiency
         q_occ = occupancy_watts(occ, k)
         open_k = window_is_open(win, k)
         q_win = ua * (tout - ta) if open_k else 0.0
@@ -286,7 +284,7 @@ def history_with_ua_channel(
 
 def _estimator() -> KalmanMLEstimator:
     return KalmanMLEstimator(
-        [_prior_room()], [_heater(PRIOR["power_scale"])],
+        [_prior_room()], [_heater()],
         dt=DT_S, regularization=0.01, max_window_steps=40,
         use_nstep_pem=False,
     )
@@ -375,9 +373,6 @@ def _theta_from_result(result: Dict[str, Any]) -> Dict[str, float]:
         "solar_scale": float(
             result.get("estimated_solar_scales", {}).get(ROOM, math.nan)
         ),
-        "power_scale": float(
-            result.get("estimated_heater_scales", {}).get(HEATER, math.nan)
-        ),
         "internal_gain": float(q_int if q_int is not None else 0.0),
         "c_air_fraction": float(
             splits.get("c_air_fraction", PRIOR["c_air_fraction"])
@@ -420,9 +415,7 @@ def _model_from_theta(
         temperature=ta,
         wall_temperature=tw,
     )
-    return HouseModel([room]), _heater(
-        _finite_or(theta.get("power_scale", math.nan), PRIOR["power_scale"])
-    )
+    return HouseModel([room]), _heater()
 
 
 def _contact_open(rec: Dict[str, Any]) -> bool:
@@ -441,7 +434,7 @@ def _step_fitted(
     duty = _duty(rec)
     solar = _solar_w(rec)
     tout = float(rec["d_outdoor"])
-    q_heat = duty * heater.max_power * heater.efficiency * heater.power_scale
+    q_heat = duty * heater.max_power * heater.efficiency
     ua = UA_ASSUMED if use_ua else float(ua_open or 0.0)
     model.rooms[ROOM].ua_open = ua
     model.step(
@@ -696,7 +689,7 @@ def run_bakeoff(
                 rel = {
                     k: _rel_err(theta[k], TRUTH[k])
                     for k in (
-                        "thermal_mass", "r_external", "solar_scale", "power_scale",
+                        "thermal_mass", "r_external", "solar_scale",
                     )
                 }
                 extra = ""
@@ -744,7 +737,6 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
         f"- thermal_mass = {TRUTH['thermal_mass']:.3e} J/K",
         f"- r_external = {TRUTH['r_external']} K/W",
         f"- solar_scale = {TRUTH['solar_scale']}",
-        f"- power_scale (α) = {TRUTH['power_scale']}",
         f"- Prior (wrong on purpose): C={PRIOR['thermal_mass']:.3e}, "
         f"R={PRIOR['r_external']}, s={PRIOR['solar_scale']}",
         "",
@@ -818,8 +810,8 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
         "",
         "## Relative |error| vs true θ (secondary)",
         "",
-        "| Scenario | Procedure | Path | OK | C | R_ext | solar_scale | α | notes |",
-        "|----------|-----------|------|----|---|-------|-------------|---|-------|",
+        "| Scenario | Procedure | Path | OK | C | R_ext | solar_scale | notes |",
+        "|----------|-----------|------|----|---|-------|-------------|-------|",
     ])
     for row in rows:
         def fmt(key: str) -> str:
@@ -830,14 +822,14 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
             f"| {row.scenario} | {row.procedure} | {row.path} | "
             f"{'yes' if row.success else 'no'} | "
             f"{fmt('thermal_mass')} | {fmt('r_external')} | "
-            f"{fmt('solar_scale')} | {fmt('power_scale')} | {notes} |"
+            f"{fmt('solar_scale')} | {notes} |"
         )
     lines.extend([
         "",
         "## Recovered values",
         "",
-        "| Scenario | Procedure | Path | C | R_ext | solar_scale | α |",
-        "|----------|-----------|------|---|-------|-------------|---|",
+        "| Scenario | Procedure | Path | C | R_ext | solar_scale |",
+        "|----------|-----------|------|---|-------|-------------|",
     ])
     for row in rows:
         t = row.theta
@@ -845,8 +837,7 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
             f"| {row.scenario} | {row.procedure} | {row.path} | "
             f"{t.get('thermal_mass', float('nan')):.3e} | "
             f"{t.get('r_external', float('nan')):.4f} | "
-            f"{t.get('solar_scale', float('nan')):.3f} | "
-            f"{t.get('power_scale', float('nan')):.3f} |"
+            f"{t.get('solar_scale', float('nan')):.3f} |"
         )
     lines.extend([
         "",
@@ -936,13 +927,11 @@ class TestSwd329Helpers:
                 "thermal_mass": TRUTH["thermal_mass"],
                 "r_external": TRUTH["r_external"],
                 "solar_scale": TRUTH["solar_scale"],
-                "power_scale": TRUTH["power_scale"],
             },
             rel={
                 "thermal_mass": 0.0,
                 "r_external": 0.0,
                 "solar_scale": 0.0,
-                "power_scale": 0.0,
             },
             message="ok",
             val_rmse=0.12,
@@ -979,7 +968,6 @@ class TestSwd329Helpers:
                     }
                 },
                 "estimated_solar_scales": {ROOM: TRUTH["solar_scale"]},
-                "estimated_heater_scales": {HEATER: TRUTH["power_scale"]},
                 "estimated_internal_gains": {ROOM: 0.0},
                 "estimated_envelope_splits": {
                     ROOM: {
@@ -1006,7 +994,6 @@ class TestSwd329Helpers:
             "thermal_mass": TRUTH["thermal_mass"],
             "r_external": TRUTH["r_external"],
             "solar_scale": TRUTH["solar_scale"],
-            "power_scale": TRUTH["power_scale"],
             "internal_gain": 0.0,
             "c_air_fraction": TRUTH["c_air_fraction"],
             "r_aw_fraction": TRUTH["r_aw_fraction"],
@@ -1016,7 +1003,6 @@ class TestSwd329Helpers:
             "thermal_mass": PRIOR["thermal_mass"],
             "r_external": PRIOR["r_external"],
             "solar_scale": PRIOR["solar_scale"],
-            "power_scale": PRIOR["power_scale"],
             "internal_gain": 0.0,
             "c_air_fraction": PRIOR["c_air_fraction"],
             "r_aw_fraction": PRIOR["r_aw_fraction"],

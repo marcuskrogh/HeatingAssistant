@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Tuple
 
 import numpy as np
 
@@ -26,7 +26,7 @@ def _compute_regularization_gradient(
     Return ∂reg/∂θ where reg(θ) is the Gaussian regularisation term
     from :func:`_compute_regularization_theta`.
     """
-    (log_mass, log_r, q_int, t_wall_init, log_alpha, log_r_ij,
+    (log_mass, log_r, q_int, t_wall_init, log_r_ij,
      log_solar, c_air, r_aw) = layout.unpack(theta)
     lam = est._regularization
     grad = np.zeros_like(theta)
@@ -49,13 +49,6 @@ def _compute_regularization_gradient(
         2.0 * lam_tw * (all_t_wall - all_t_wall_prior)
         / (_T_WALL_PRIOR_STD ** 2)
     )
-
-    a, b = layout.idx_log_alpha
-    if a < b:
-        la_prior = np.array(
-            [est._log_alpha_prior_full[s] for s in layout.identifiable_sources]
-        )
-        grad[a:b] = 2.0 * lam * est._alpha_prior_weight * (log_alpha - la_prior)
 
     a, b = layout.idx_log_r_ij
     if a < b:
@@ -102,26 +95,14 @@ def _compute_regularization(
     log_mass: np.ndarray,
     log_r: np.ndarray,
     q_int: np.ndarray,
-    log_alpha: np.ndarray,
     log_r_ij: np.ndarray,
     identifiable_pairs: List[Tuple[int, int]],
-    identifiable_sources: Optional[List[int]] = None,
 ) -> float:
     """Gaussian regularisation toward priors for all parameters.
 
-    Internal-gain and α priors use unit-scale weights; the linear-space
-    q_int penalty is divided by 100² so the prior std corresponds to
-    ~100 W rather than 1 W.
+    The linear-space q_int penalty is divided by 100² so the prior std
+    corresponds to ~100 W rather than 1 W.
     """
-    if identifiable_sources is not None and len(log_alpha):
-        log_alpha_prior = np.array(
-            [est._log_alpha_prior_full[s] for s in identifiable_sources]
-        )
-    else:
-        log_alpha_prior = np.array([]) if not len(log_alpha) else np.array(
-            [est._log_alpha_prior_full[s] for s in range(len(log_alpha))]
-        )
-
     r_ij_priors = np.array([
         est._connection_r_priors[est._connection_pairs.index(p)]
         for p in identifiable_pairs
@@ -133,10 +114,6 @@ def _compute_regularization(
         + float(np.sum((log_r - est._log_r_prior) ** 2))
         + float(np.sum((q_int - est._q_int_prior) ** 2)) / (100.0 ** 2)
     )
-    if len(log_alpha):
-        reg += est._regularization * est._alpha_prior_weight * float(
-            np.sum((log_alpha - log_alpha_prior) ** 2)
-        )
     if len(log_r_ij):
         reg += est._regularization * float(
             np.sum((log_r_ij - r_ij_priors) ** 2)
@@ -156,12 +133,12 @@ def _compute_regularization_theta(
     scale, and tight ``_SPLIT_PRIOR_STD`` priors for the linear-space
     envelope split fractions.
     """
-    (log_mass, log_r, q_int, t_wall_init, log_alpha, log_r_ij,
+    (log_mass, log_r, q_int, t_wall_init, log_r_ij,
      log_solar, c_air, r_aw) = layout.unpack(theta)
     reg = _compute_regularization(
         est,
-        log_mass, log_r, q_int, log_alpha, log_r_ij,
-        layout.identifiable_pairs, layout.identifiable_sources,
+        log_mass, log_r, q_int, log_r_ij,
+        layout.identifiable_pairs,
     )
     lam = est._regularization
     lam_tw = max(lam, _T_WALL_MIN_LAM)

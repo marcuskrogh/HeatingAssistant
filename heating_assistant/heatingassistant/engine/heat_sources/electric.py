@@ -25,7 +25,6 @@ class ElectricHeater(HeatSource):
         efficiency: float = 1.0,
         max_temp_offset: float = 5.0,
         heater_entity: Optional[str] = None,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
     ) -> None:
         # Default τ_em = 0: electric resistive heaters have no thermal
@@ -34,7 +33,7 @@ class ElectricHeater(HeatSource):
         # essentially instantly.  Pre-A2 / pre-B2 behaviour is
         # preserved exactly when τ_em stays at 0.
         super().__init__(
-            name, room, max_power, heater_entity, power_scale,
+            name, room, max_power, heater_entity,
             emitter_time_constant=emitter_time_constant,
         )
         if not 0.0 < efficiency <= 1.0:
@@ -43,14 +42,14 @@ class ElectricHeater(HeatSource):
             raise ValueError(f"max_temp_offset must be >= 0; got {max_temp_offset}")
         self.efficiency = efficiency
         self.max_temp_offset = max_temp_offset
-        self._gain: float = max_power * efficiency * self._power_scale
+        self._gain: float = max_power * efficiency
 
-    def _recompute_power_scaled_gains(self) -> None:
-        """Re-derive the cached linear gain after a ``power_scale`` change."""
-        self._gain = self.max_power * self.efficiency * self._power_scale
+    def _recompute_gains(self) -> None:
+        """Re-derive the cached linear gain."""
+        self._gain = self.max_power * self.efficiency
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
-        """Thermal power = electrical power × efficiency × power_scale."""
+        """Thermal power = electrical power × efficiency."""
         return self._gain * setpoint_fraction
 
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:

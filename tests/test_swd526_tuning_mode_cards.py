@@ -25,11 +25,16 @@ def test_mode_cards_split_name_and_subtitle() -> None:
     assert "form-label\" for=\"ctrl-nmpc_fast_substeps\"" not in source
     assert "Plan period" not in source
     assert "LINEAR_LIVE_PARAM_DEFS" in source
-    assert "Setpoint pull" in source
+    assert "Setpoint deviation penalty" in source
+    assert "Input rate of movement penalty" in source
+    assert "Output smoothing" not in source
     assert "Heater-effort penalty" in source
     shared, _linear_live, rest = source.partition("LINEAR_LIVE_PARAM_DEFS")
-    assert "tracking_weight" not in shared.split("SHARED_LIVE_PARAM_DEFS", 1)[1]
-    assert "energy_weight" not in shared.split("SHARED_LIVE_PARAM_DEFS", 1)[1]
+    shared_defs = shared.split("SHARED_LIVE_PARAM_DEFS", 1)[1]
+    assert "tracking_weight" in shared_defs
+    assert "input_rate_of_movement_penalty" in shared_defs
+    assert "energy_weight" not in shared_defs
+    assert "terminal_weight" not in shared_defs
     assert "terminal_weight" not in shared.split("SHARED_LIVE_PARAM_DEFS", 1)[1]
     assert "linearLiveSubsection.hidden" in rest
     assert "tuning-mode-card--in-use" in css
