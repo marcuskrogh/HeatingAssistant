@@ -99,6 +99,17 @@ class Window:
     tilt: float = 90.0    # degrees from horizontal (90 = vertical wall)
 
 
+def _optional_penalty(value: Optional[float]) -> Optional[float]:
+    """Store a room penalty. None inherits the house value."""
+
+    if value is None:
+        return None
+    number = float(value)
+    if number != number or number in {float("inf"), float("-inf")} or number < 0.0:
+        raise ValueError(f"room controller penalty must be finite and >= 0; got {number}")
+    return number
+
+
 class Room:
     """Lumped-parameter 1R1C thermal model of a single room.
 
@@ -140,6 +151,10 @@ class Room:
         c_slab_fraction: Optional[float] = None,
         r_sa: Optional[float] = None,
         r_sg: Optional[float] = None,
+        input_rate_of_movement_penalty: Optional[float] = None,
+        soft_constraint_weight: Optional[float] = None,
+        soft_constraint_linear_weight: Optional[float] = None,
+        tracking_weight: Optional[float] = None,
     ) -> None:
         self.name = name
         self.thermal_mass = float(thermal_mass)
@@ -150,6 +165,15 @@ class Room:
         self.comfort_offset = float(
             DEFAULT_COMFORT_OFFSET if comfort_offset is None else comfort_offset
         )
+        # None means "use the house penalty". 0 is a real penalty (no pull).
+        self.input_rate_of_movement_penalty = _optional_penalty(
+            input_rate_of_movement_penalty
+        )
+        self.soft_constraint_weight = _optional_penalty(soft_constraint_weight)
+        self.soft_constraint_linear_weight = _optional_penalty(
+            soft_constraint_linear_weight
+        )
+        self.tracking_weight = _optional_penalty(tracking_weight)
         self.internal_gain = float(internal_gain)
         # Extra outdoor conductance [W/K] applied on the air node while the
         # room's window/door override contact is open.  Identified by PE;

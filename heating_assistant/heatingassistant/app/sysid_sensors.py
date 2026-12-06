@@ -69,7 +69,6 @@ def sysid_sensor_attrs(runtime: Any, room_name: str) -> dict[str, Any]:
         "t_wall_initial": room_data.get("t_wall_initial"),
         "t_wall_initial_source": room_data.get("t_wall_initial_source"),
         "estimated_inter_room_r": room_data.get("estimated_inter_room_r"),
-        "heater_scales": room_data.get("heater_scales"),
         "sigma_w": room_data.get("sigma_w"),
         "sigma_v": room_data.get("sigma_v"),
         "rmse": room_data.get("rmse"),

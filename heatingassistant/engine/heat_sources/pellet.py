@@ -15,7 +15,7 @@ class PelletStove(HeatSource):
     creates a piecewise map:
 
         u < min_power_fraction  →  Q = 0
-        u ≥ min_power_fraction  →  Q = max_power × efficiency × power_scale × u
+        u ≥ min_power_fraction  →  Q = max_power × efficiency × u
 
     The MPC treats the region below the floor as a deadband; in practice the
     controller will operate either fully off or above the floor.
@@ -37,11 +37,10 @@ class PelletStove(HeatSource):
         min_power_fraction: float = 0.30,
         max_temp_offset: float = 5.0,
         heater_entity: Optional[str] = None,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 2400.0,
     ) -> None:
         super().__init__(
-            name, room, max_power, heater_entity, power_scale,
+            name, room, max_power, heater_entity,
             emitter_time_constant=emitter_time_constant,
         )
         if not 0.0 < efficiency <= 1.0:
@@ -55,11 +54,11 @@ class PelletStove(HeatSource):
         self.efficiency = efficiency
         self.min_power_fraction = min_power_fraction
         self.max_temp_offset = max_temp_offset
-        self._gain: float = max_power * efficiency * self._power_scale
+        self._gain: float = max_power * efficiency
 
-    def _recompute_power_scaled_gains(self) -> None:
-        """Re-derive the cached linear gain after a ``power_scale`` change."""
-        self._gain = self.max_power * self.efficiency * self._power_scale
+    def _recompute_gains(self) -> None:
+        """Re-derive the cached linear gain."""
+        self._gain = self.max_power * self.efficiency
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
         """

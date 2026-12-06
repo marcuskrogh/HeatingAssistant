@@ -14,12 +14,11 @@ class HydronicRadiator(HeatSource):
     valve that modulates hot-water flow.  From the MPC's perspective the
     physics is a linear emitter:
 
-        Q_thermal = max_power × power_scale × u
+        Q_thermal = max_power × u
 
     ``max_power`` should be the radiator's EN 442 rated output [W] at the
     standard conditions (supply 75 °C / return 65 °C / room 20 °C, ΔT = 50 K).
-    The parameter estimator will identify a ``power_scale`` correction if the
-    actual supply temperature or room conditions differ.
+    Set it to the output at the real supply temperature if that differs.
 
     District heating and boiler-fed systems draw negligible electricity for
     their thermal output (only circulation-pump power, which is not modelled),
@@ -39,20 +38,19 @@ class HydronicRadiator(HeatSource):
         max_power: float,
         max_temp_offset: float = 5.0,
         heater_entity: Optional[str] = None,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 600.0,
     ) -> None:
-        super().__init__(name, room, max_power, heater_entity, power_scale, emitter_time_constant)
+        super().__init__(name, room, max_power, heater_entity, emitter_time_constant)
         if max_temp_offset < 0.0:
             raise ValueError(f"max_temp_offset must be >= 0; got {max_temp_offset}")
         self.max_temp_offset = max_temp_offset
-        self._gain: float = max_power * self._power_scale
+        self._gain: float = max_power
 
-    def _recompute_power_scaled_gains(self) -> None:
-        self._gain = self.max_power * self._power_scale
+    def _recompute_gains(self) -> None:
+        self._gain = self.max_power
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
-        """Thermal power = EN 442 rated output × power_scale × u."""
+        """Thermal power = EN 442 rated output × u."""
         return self._gain * setpoint_fraction
 
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:

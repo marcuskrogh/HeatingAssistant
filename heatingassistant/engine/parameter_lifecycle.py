@@ -71,7 +71,10 @@ def _rebuild_model(model: Any) -> None:
 
 
 def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
-    """Persist scales with the room and kind so a later rename still matches."""
+    """Persist each source's identity and, for a heat pump, its own model.
+
+    There is no heater scale: heat comes only from the configured model.
+    """
 
     snapshot: Dict[str, Dict[str, Any]] = {}
     for source in heat_sources:
@@ -79,13 +82,23 @@ def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
         if name is None:
             continue
         entry: Dict[str, Any] = {
-            "power_scale": float(getattr(source, "power_scale", 1.0)),
             "room": str(getattr(source, "room", "") or ""),
             "kind": type(source).__name__,
         }
         entity = getattr(source, "heater_entity", None)
         if entity:
             entry["heater_entity"] = str(entity)
+        if hasattr(source, "set_rated_model"):
+            # A heat pump's own model travels with the set, so a stored set
+            # (and its revert) restores it.
+            entry["heat_pump"] = {
+                "max_power": float(getattr(source, "max_power", 0.0)),
+                "cop_rated": float(getattr(source, "cop_rated", 0.0)),
+                "cop_temp_ref": float(getattr(source, "cop_temp_ref", 0.0)),
+                "min_load_fraction": float(getattr(source, "min_load_fraction", 0.0)),
+                "elec_temp_coeff": float(getattr(source, "elec_temp_coeff", 0.0)),
+                "hvac_mode": str(getattr(source, "hvac_mode", "") or "heat"),
+            }
         snapshot[str(name)] = entry
     return snapshot
 
@@ -409,302 +422,40 @@ def restore_estimated_parameters(
 
     sources = active.get("sources") or snapshot.get("sources") or {}
     if isinstance(sources, Mapping):
-        fitted_rooms = {str(name) for name in dict(active.get("rooms") or {})}
-        apply_heater_scales(
-            heat_sources,
-            None,
-            _scales_from_source_snapshot(sources),
-            fitted_rooms=fitted_rooms,
-        )
+        _apply_heat_pump_models(heat_sources, sources)
 
     connections = active.get("connections") or snapshot.get("connections") or {}
     if isinstance(connections, Mapping):
         apply_inter_room_resistances(model, connections)
 
-    migrate_legacy_pump_base(model, heat_sources)
     _rebuild_model(model)
     return active
 
 
-def migrate_legacy_pump_base(model: Any, heat_sources: Sequence[Any]) -> None:
-    """Drop the living-room pump base that was stored as internal gain.
+def _apply_heat_pump_models(
+    heat_sources: Sequence[Any], sources: Mapping[str, Any]
+) -> None:
+    """Apply a stored heat-pump model (rated heat, COP, minimum load) by name."""
 
-    The November fit put the pump's minimum output in ``internal_gain``
-    (1550 W) and a scale of 0.15 on the rated curve. The metered curve
-    already contains that heat. Applying both would double-count it.
-    Other rooms and other scales are left alone.
-    """
-
-    from .heat_sources.metered_curve import (
-        LEGACY_PUMP_BASE_INTERNAL_GAIN_W,
-        LEGACY_PUMP_POWER_SCALE,
-        living_room_metered_curve,
-    )
-
-    rooms = getattr(model, "rooms", {}) or {}
     for source in heat_sources:
-        if type(source).__name__ != "HeatPump":
+        setter = getattr(source, "set_rated_model", None)
+        entry = sources.get(str(getattr(source, "name", "")))
+        if not callable(setter) or not isinstance(entry, Mapping):
             continue
-        if getattr(source, "metered_curve", None) is not None:
+        model = entry.get("heat_pump")
+        if not isinstance(model, Mapping):
             continue
-        room = rooms.get(getattr(source, "room", None))
-        if room is None:
-            continue
-        try:
-            gain = float(getattr(room, "internal_gain", 0.0) or 0.0)
-            scale = float(getattr(source, "power_scale", 1.0))
-        except (TypeError, ValueError):
-            continue
-        if abs(gain - LEGACY_PUMP_BASE_INTERNAL_GAIN_W) > 1.0:
-            continue
-        if abs(scale - LEGACY_PUMP_POWER_SCALE) > 1e-6:
-            continue
-        source.set_metered_curve(living_room_metered_curve())
-        source.power_scale = 1.0
-        room.internal_gain = 0.0
-        _LOGGER.warning(
-            "Migrated heat pump %r in %r: removed power_scale %.2f and "
-            "internal_gain %.0f W (the pump minimum was stored on the room). "
-            "Delivered heat now comes from the metered curve. "
-            "Internal gain is only the non-heater residual, now 0 W "
-            "until the room model is re-identified.",
-            getattr(source, "name", ""),
-            getattr(source, "room", ""),
-            scale,
-            gain,
-        )
-
-
-def _scales_from_source_snapshot(sources: Mapping[str, Any]) -> Dict[str, Any]:
-    """Read power scales. A source entry with no scale must not become 1.
-
-    Room, kind, and heater entity stay on the entry so a renamed source can
-    still be matched. A bare number is kept as a bare number.
-    """
-
-    scales: Dict[str, Any] = {}
-    for name, params in sources.items():
-        if isinstance(params, Mapping):
-            if "power_scale" not in params:
+        kwargs: Dict[str, Any] = {}
+        for key in ("max_power", "cop_rated", "cop_temp_ref", "min_load_fraction", "elec_temp_coeff"):
+            try:
+                kwargs[key] = float(model[key])
+            except (KeyError, TypeError, ValueError):
                 continue
-            raw = params.get("power_scale")
-        else:
-            raw = params
-        try:
-            scale = float(raw)
-        except (TypeError, ValueError):
-            continue
-        if isinstance(params, Mapping):
-            entry: Dict[str, Any] = {"power_scale": scale}
-            for field in ("room", "kind", "heater_entity"):
-                value = params.get(field)
-                if value:
-                    entry[field] = str(value)
-            scales[str(name)] = entry
-        else:
-            scales[str(name)] = scale
-    return scales
-
-
-class _ScaleEntry:
-    """One fitted scale plus the identity fields stored beside it."""
-
-    def __init__(self, key: str, scale: float, raw: Any) -> None:
-        meta = raw if isinstance(raw, Mapping) else {}
-        self.key = key
-        self.scale = scale
-        self.room = str(meta.get("room") or "")
-        self.kind = str(meta.get("kind") or "")
-        self.heater_entity = str(meta.get("heater_entity") or "")
-
-
-def _scale_entries(heater_scales: Mapping[str, Any]) -> List[_ScaleEntry]:
-    entries: List[_ScaleEntry] = []
-    for key, raw in heater_scales.items():
-        value = raw.get("power_scale") if isinstance(raw, Mapping) else raw
-        try:
-            scale = float(value)
-        except (TypeError, ValueError):
-            continue
-        entries.append(_ScaleEntry(str(key), scale, raw))
-    return entries
-
-
-def _bind_heater_scales(
-    heat_sources: Sequence[Any],
-    heater_scales: Mapping[str, Any],
-    fitted_rooms: Optional[set[str]] = None,
-) -> tuple[Dict[int, float], List[str]]:
-    """Match fitted scales to live sources without using the display name alone.
-
-    Order: exact name, heater entity, unique room+kind, then the packaged
-    ``Heat pump`` key onto that fit's heat pump. One source and one scale
-    still pair when the names differ, which is the pre-multi-room fallback.
-    """
-
-    entries = _scale_entries(heater_scales)
-    sources = list(heat_sources)
-    taken_source: set[int] = set()
-    taken_entry: set[int] = set()
-    bound: Dict[int, float] = {}
-
-    def take(source_index: int, entry_index: int) -> None:
-        taken_source.add(source_index)
-        taken_entry.add(entry_index)
-        bound[source_index] = entries[entry_index].scale
-
-    for source_index, source in enumerate(sources):
-        name = str(getattr(source, "name", ""))
-        for entry_index, entry in enumerate(entries):
-            if entry_index in taken_entry:
-                continue
-            if entry.key == name:
-                take(source_index, entry_index)
-                break
-
-    for source_index, source in enumerate(sources):
-        if source_index in taken_source:
-            continue
-        entity = str(getattr(source, "heater_entity", "") or "")
-        if not entity:
-            continue
-        for entry_index, entry in enumerate(entries):
-            if entry_index in taken_entry:
-                continue
-            if entry.heater_entity == entity or entry.key == f"entity:{entity}":
-                take(source_index, entry_index)
-                break
-
-    for entry_index, entry in enumerate(entries):
-        if entry_index in taken_entry:
-            continue
-        room = entry.room
-        kind = entry.kind
-        if not room or not kind:
-            if "|" not in entry.key:
-                continue
-            room, _, kind = entry.key.partition("|")
-        matches = [
-            source_index
-            for source_index, source in enumerate(sources)
-            if source_index not in taken_source
-            and str(getattr(source, "room", "") or "") == room
-            and type(source).__name__ == kind
-        ]
-        if len(matches) == 1:
-            take(matches[0], entry_index)
-
-    for entry_index, entry in enumerate(entries):
-        if entry_index in taken_entry or entry.key.casefold() != "heat pump":
-            continue
-        heat_pumps = [
-            source_index
-            for source_index, source in enumerate(sources)
-            if source_index not in taken_source and type(source).__name__ == "HeatPump"
-        ]
-        if entry.room:
-            candidates = [
-                source_index
-                for source_index in heat_pumps
-                if str(getattr(sources[source_index], "room", "") or "") == entry.room
-            ]
-        elif fitted_rooms:
-            candidates = [
-                source_index
-                for source_index in heat_pumps
-                if str(getattr(sources[source_index], "room", "") or "") in fitted_rooms
-            ]
-        else:
-            candidates = heat_pumps
-        if len(candidates) > 1:
-            living = [
-                source_index
-                for source_index in candidates
-                if str(getattr(sources[source_index], "room", "") or "") == "Living Room"
-            ]
-            candidates = living if len(living) == 1 else []
-        if len(candidates) == 1:
-            take(candidates[0], entry_index)
-
-    if (
-        not bound
-        and len(sources) == 1
-        and len(entries) == 1
-        and 0 not in taken_entry
-    ):
-        take(0, 0)
-
-    unmapped = [entries[index].key for index in range(len(entries)) if index not in taken_entry]
-    return bound, unmapped
-
-
-def _apply_scales_to_sources(
-    heat_sources: Sequence[Any],
-    heater_scales: Mapping[str, Any],
-    *,
-    fitted_rooms: Optional[set[str]] = None,
-) -> Dict[str, float]:
-    """Assign mapped scales. Unmapped fitted keys are logged and left unused."""
-
-    bound, unmapped = _bind_heater_scales(
-        heat_sources, heater_scales, fitted_rooms=fitted_rooms
-    )
-    applied: Dict[str, float] = {}
-    sources = list(heat_sources)
-    for index, scale in bound.items():
-        source = sources[index]
-        if getattr(source, "ignores_power_scale", False):
-            _LOGGER.info(
-                "Heat pump %r keeps the metered curve; stored power_scale %.4f is not applied",
-                getattr(source, "name", ""),
-                float(scale),
-            )
-            continue
-        source.power_scale = float(scale)
-        applied[str(getattr(source, "name", ""))] = float(source.power_scale)
-    for key in unmapped:
-        _LOGGER.warning(
-            "Fitted heater scale %r could not be mapped to a live heat source; "
-            "leaving that source's power_scale unchanged",
-            key,
-        )
-    return applied
-
-
-def apply_heater_scales(
-    heat_sources: Sequence[Any],
-    options: Optional[MutableMapping[str, Any]],
-    heater_scales: Mapping[str, Any],
-    *,
-    model: Any | None = None,
-    fitted_rooms: Optional[set[str]] = None,
-) -> Optional[Dict[str, Any]]:
-    """Apply heater power scales and optionally persist a source snapshot.
-
-    Scales match a live source by name, heater entity, or unique room and
-    kind. The packaged name ``Heat pump`` maps to that fit's heat-pump
-    source. A fitted scale that matches nothing logs a warning and does not
-    change a live source.
-    """
-
-    if not heater_scales:
-        return None
-    applied = _apply_scales_to_sources(
-        heat_sources, heater_scales, fitted_rooms=fitted_rooms
-    )
-    if not applied or options is None:
-        return None
-    existing = estimated_params_snapshot(options) or {}
-    active = dict(_active_from_snapshot(existing))
-    snapshot = dict(existing)
-    snapshot["sources"] = _source_snapshot(heat_sources)
-    if active:
-        active["sources"] = snapshot["sources"]
-        snapshot["active"] = active
-    if model is not None:
-        snapshot["rooms"] = _snapshot_rooms(model, active.get("rooms", {}), set(), _now_iso(), "manual")
-        snapshot["connections"] = _connection_snapshot(model)
-    return _persist_snapshot(options, snapshot)
+        mode = model.get("hvac_mode")
+        if isinstance(mode, str) and mode.strip():
+            kwargs["hvac_mode"] = mode.strip()
+        if kwargs:
+            setter(**kwargs)
 
 
 def apply_inter_room_resistances(
@@ -764,7 +515,6 @@ def store_identified_parameters(
     solar_scale: Optional[float] = None,
     c_air_fraction: Optional[float] = None,
     r_aw_fraction: Optional[float] = None,
-    heater_scales: Optional[Mapping[str, float]] = None,
     ua_open: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Apply one room's identified parameters and persist a full snapshot."""
@@ -798,9 +548,6 @@ def store_identified_parameters(
         room.r_aw_fraction = float(r_aw_fraction)
     if ua_open is not None:
         room.ua_open = max(0.0, float(ua_open))
-    if heater_scales:
-        _apply_scales_to_sources(heat_sources, heater_scales)
-
     _rebuild_model(model)
     prev_rooms = old_active.get("rooms", {}) or existing.get("rooms", {})
     active: Dict[str, Any] = {
@@ -853,7 +600,6 @@ def apply_estimated_parameters(
     *,
     estimated_internal_gains: Optional[Mapping[str, float]] = None,
     estimated_ua_open: Optional[Mapping[str, float]] = None,
-    estimated_heater_scales: Optional[Mapping[str, float]] = None,
     estimated_solar_scales: Optional[Mapping[str, float]] = None,
     estimated_envelope_splits: Optional[Mapping[str, Mapping[str, float]]] = None,
     log_likelihood: Optional[float] = None,
@@ -886,9 +632,6 @@ def apply_estimated_parameters(
                 room.c_air_fraction = float(splits["c_air_fraction"])
             if "r_aw_fraction" in splits:
                 room.r_aw_fraction = float(splits["r_aw_fraction"])
-
-    if estimated_heater_scales:
-        _apply_scales_to_sources(heat_sources, estimated_heater_scales)
 
     if estimated_inter_room_r:
         apply_inter_room_resistances(model, estimated_inter_room_r)
@@ -1090,7 +833,6 @@ async def async_estimate_parameters_ml(
             result.get("estimated_inter_room_r", {}),
             estimated_internal_gains=result.get("estimated_internal_gains", {}),
             estimated_ua_open=result.get("estimated_ua_open", {}),
-            estimated_heater_scales=result.get("estimated_heater_scales", {}),
             estimated_solar_scales=result.get("estimated_solar_scales", {}),
             estimated_envelope_splits=result.get("estimated_envelope_splits", {}),
             log_likelihood=result.get("log_likelihood"),
@@ -1199,11 +941,6 @@ def archive_pe_fit_result(
                 r_squared = float(r_squared_from_rmse(temps, rmse))
             except ValueError:
                 r_squared = None
-    sources = {
-        str(name): {"power_scale": float(scale)}
-        for name, scale in dict(result.get("estimated_heater_scales") or {}).items()
-        if scale is not None
-    }
     connections = {
         str(key): float(value)
         for key, value in dict(result.get("estimated_inter_room_r") or {}).items()
@@ -1215,7 +952,7 @@ def archive_pe_fit_result(
         "rmse": rmse,
         "r_squared": r_squared,
         "rooms": _catalog_rooms_from_result(result),
-        "sources": sources,
+        "sources": {},
         "connections": connections,
         **pe_fit_record(
             result.get("estimated_params"),
@@ -1258,7 +995,6 @@ __all__ = [
     "ESTIMATION_HISTORY_KEY",
     "PARAMETER_HISTORY_KEY",
     "apply_estimated_parameters",
-    "apply_heater_scales",
     "apply_inter_room_resistances",
     "apply_manual_parameters",
     "async_estimate_parameters_ml",

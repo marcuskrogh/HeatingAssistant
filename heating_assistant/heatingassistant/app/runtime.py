@@ -47,8 +47,20 @@ from heatingassistant.engine.electricity_price import (
 )
 from heatingassistant.engine.history.store import IdentificationHistoryStore
 from heatingassistant.engine.naming import room_slug
+from heatingassistant.engine.room_weights import (
+    apply_room_controller_weights,
+    configured_rate_penalty,
+    migrate_stored_rate_penalty,
+    normalize_rate_penalty_overrides,
+    room_controller_weight_snapshot,
+)
 from heatingassistant.engine.solar_model import coerce_solar_gain_smoothing_tau_s
 from heatingassistant.engine.living_room_fit import apply_living_room_fit
+from heatingassistant.engine.room_fits import (
+    apply_living_room_one_node_fit,
+    apply_no_power_scale,
+    apply_office_erik_fits,
+)
 from heatingassistant.engine.parameter_lifecycle import (
     PARAMETER_HISTORY_KEY,
     PE_FIT_RESULTS_KEY,
@@ -143,6 +155,7 @@ class HeatingRuntime(
     ) -> None:
         self.data_dir = Path(data_dir)
         self.options = dict(options) if options is not None else load_config(self.data_dir)
+        migrate_stored_rate_penalty(self.options)
         self.state = load_state(self.data_dir)
         self.instance_id = str(self.options.get("instance_id") or "default")
         self.dataset_store = DatasetStore(self.data_dir, entry_id=self.instance_id)
@@ -187,6 +200,12 @@ class HeatingRuntime(
         self._watch_only_retained_cleared: set[str] = set()
         if apply_living_room_fit(self.options):
             save_config(self.data_dir, self.options)
+        if apply_office_erik_fits(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_living_room_one_node_fit(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_no_power_scale(self.options):
+            save_config(self.data_dir, self.options)
         self.control_engine = ControlEngine(self.options)
         self.control_engine.restore_solar_lpf_runtime(
             filt=self.state.get(const.STATE_SOLAR_GAIN_FILT),
@@ -195,7 +214,6 @@ class HeatingRuntime(
         self._restore_estimated_parameters()
         self.sysid_results: dict[str, Any] = {}
         self.open_loop_results: dict[str, Any] = {}
-        self._last_identified_heater_scales: dict[str, float] = {}
         self._last_pe_fit: dict[str, Any] | None = None
         # HA entity catalog published by the thin bridge for Ingress pickers
         # (SWD-271). Not persisted — refreshed over MQTT when the bridge starts.
@@ -959,7 +977,14 @@ class HeatingRuntime(
         reject_negative_p_gating_knobs(updates)
         was_enabled = bool(self.options.get("system_enabled", False))
         self.options = {**self.options, **dict(updates)}
+        migrate_stored_rate_penalty(self.options)
         if apply_living_room_fit(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_office_erik_fits(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_living_room_one_node_fit(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_no_power_scale(self.options):
             save_config(self.data_dir, self.options)
         now_enabled = bool(self.options.get("system_enabled", False))
         if now_enabled and not was_enabled:
@@ -1063,6 +1088,8 @@ class HeatingRuntime(
                     raise ValueError("heat_sources must be a list")
                 return {"config": await self.update_config({"heat_sources": sources})}
             if service in {"update_system_config", "update_system_params", "update_controller_tuning"}:
+                if service == "update_controller_tuning":
+                    payload = self._controller_tuning_payload(payload)
                 return {"config": await self.update_config(payload)}
             if service == "set_system_enabled":
                 return {"config": await self.update_config({"system_enabled": bool(payload.get("enabled"))})}
@@ -1243,16 +1270,6 @@ class HeatingRuntime(
         """Return the industrial panel's controller-configuration snapshot."""
 
         parameter_history = self._parameter_history_for_ui()
-        current_heater_scales: dict[str, dict[str, Any]] = {}
-        for source in self.control_engine.heat_sources:
-            name = getattr(source, "name", None)
-            if name is None:
-                continue
-            room_name = str(getattr(source, "room", ""))
-            current_heater_scales[str(name)] = {
-                "room_slug": self._room_slug(room_name),
-                "power_scale": float(getattr(source, "power_scale", 1.0)),
-            }
         config = {
             const.CONF_MPC_MODE: const.coerce_mpc_mode(
                 self.options.get(const.CONF_MPC_MODE, const.DEFAULT_MPC_MODE)
@@ -1263,7 +1280,7 @@ class HeatingRuntime(
             "energy_price_weight": float(
                 self.options.get("energy_price_weight", const.DEFAULT_ENERGY_PRICE_WEIGHT)
             ),
-            "smoothing_weight": float(self.options.get("smoothing_weight", 0.05)),
+            "input_rate_of_movement_penalty": configured_rate_penalty(self.options, 0.05),
             "soft_constraint_weight": float(self.options.get("soft_constraint_weight", 10.0)),
             "soft_constraint_linear_weight": float(
                 self.options.get("soft_constraint_linear_weight", 0.0)
@@ -1304,6 +1321,7 @@ class HeatingRuntime(
             ),
             "room_schedules": self.schedules(),
             "room_comfort_offsets": self._room_comfort_offsets(),
+            "room_controller_weights": room_controller_weight_snapshot(self._rooms()),
             "room_enabled": self._room_enabled_map(),
             "room_active": self._room_enabled_map(),
             "system_enabled": bool(self.options.get("system_enabled", False)),
@@ -1317,7 +1335,6 @@ class HeatingRuntime(
                     const.DEFAULT_PARAMETER_ESTIMATION_HORIZON_HOURS,
                 )
             ),
-            "current_heater_scales": current_heater_scales,
         }
         return config
 
@@ -1425,6 +1442,7 @@ class HeatingRuntime(
             snapshot=snapshot,
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            room_capacity=self.control_engine.room_heating_capacity,
             control_trajectory=trajectory,
         )
 
@@ -1529,6 +1547,7 @@ class HeatingRuntime(
             snapshot=snapshot,
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
+            room_capacity=self.control_engine.room_heating_capacity,
             control_trajectory=trajectory,
         )
 
@@ -1735,11 +1754,29 @@ class HeatingRuntime(
             "mqtt_ssl": bool(self.options.get("mqtt_ssl", False)),
             "mqtt_username": self.options.get("mqtt_username") or "",
             "mqtt_last_error": self._mqtt_last_error(),
-            "mqtt_discovery_error": get_last_discovery_error(),
+            "mqtt_discovery_error": self._mqtt_discovery_error_for_health(),
             "supervisor_token_present": bool(os.environ.get("SUPERVISOR_TOKEN")),
             "hass_states": self.hass_states(),
             "pe_job": sysid_services.pe_job_snapshot(self),
         }
+
+    def _mqtt_discovery_error_for_health(self) -> str | None:
+        """Supervisor discovery failure that still matters, or None.
+
+        A failed ``/services/mqtt`` lookup at start-up is only a problem while
+        the broker connection is down. With a live connection (stored or
+        option credentials) the old failure is stale: Supervisor answers
+        ``HTTP 400: Service not enabled`` for a moment while Core or Mosquitto
+        restarts, the retry loop stops once connected, and nothing ever clears
+        the process-wide error. ``system_health`` (the /api/health payload) must
+        use this filter, not the raw error: a connected session never gets a
+        reconnect event that would clear it, so the stale note would remain.
+        """
+
+        error = get_last_discovery_error()
+        if error and self._mqtt_connected():
+            return None
+        return error
 
     @property
     def history_buffer(self) -> deque[dict[str, Any]]:
@@ -1818,7 +1855,7 @@ class HeatingRuntime(
             "mqtt_source": self.options.get("mqtt_source") or "options",
             "mqtt_connected": self._mqtt_connected(),
             "mqtt_last_error": self._mqtt_last_error(),
-            "mqtt_discovery_error": get_last_discovery_error(),
+            "mqtt_discovery_error": self._mqtt_discovery_error_for_health(),
             "supervisor_token_present": bool(os.environ.get("SUPERVISOR_TOKEN")),
             "bindings_count": len(self.bindings),
             "control": self._control_status(),
@@ -1854,7 +1891,7 @@ class HeatingRuntime(
         return evaluate_system_health(
             mqtt_connected=self._mqtt_connected(),
             mqtt_last_error=self._mqtt_last_error(),
-            mqtt_discovery_error=get_last_discovery_error(),
+            mqtt_discovery_error=self._mqtt_discovery_error_for_health(),
             api_reachable=True,
             tag_statuses={
                 tag: status
@@ -2361,6 +2398,19 @@ class HeatingRuntime(
             "trajectory": trajectory,
             "disabled_sources": disabled_sources,
         }
+
+    def _controller_tuning_payload(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """House penalties plus per-room overrides from the Tuning panel.
+
+        A null room penalty is removed so that room inherits the house value.
+        The legacy ``smoothing_weight`` key is renamed before it is stored.
+        """
+
+        data = normalize_rate_penalty_overrides(payload)
+        room_weights = data.pop("room_controller_weights", None)
+        if room_weights is not None:
+            data["rooms"] = apply_room_controller_weights(self._rooms(), room_weights)
+        return data
 
     async def _update_room_value(
         self, payload: Mapping[str, Any], field: str

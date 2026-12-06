@@ -65,7 +65,6 @@ def test_config_room_editor_hides_2r2c_splits() -> None:
 def test_pe_theta_layout_identifies_1r1c_blocks_only() -> None:
     layout = _ThetaLayout(
         n_rooms=1,
-        identifiable_sources=[0],
         identifiable_pairs=[],
         identifiable_solar=[0],
         identifiable_splits=[0],
@@ -77,13 +76,13 @@ def test_pe_theta_layout_identifies_1r1c_blocks_only() -> None:
     assert layout.idx_t_wall_init == (3, 3)
     assert layout.idx_c_air[0] == layout.idx_c_air[1]
     assert layout.idx_r_aw[0] == layout.idx_r_aw[1]
-    # C, R, q_int, α, solar, ua_open
-    assert layout.size == 6
+    # C, R, q_int, solar, ua_open
+    assert layout.size == 5
 
 
 def test_identified_wall_ic_does_not_overwrite_emitter_lag() -> None:
-    layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0], identifiable_pairs=[])
-    theta = np.array([15.0, -3.0, 40.0, 0.5], dtype=float)
+    layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
+    theta = np.array([15.0, -3.0, 40.0], dtype=float)
     rec0 = {"ym": [21.0], "u": [0.3], "d": [0.0]}
     x, sx = _seed_state(
         _FakeEst(),

@@ -222,20 +222,19 @@ class TestKalmanMLEstimator:
 
     @pytest.mark.slow
     def test_default_prior_is_responsive_to_excited_data(self):
-        """With the default (light) prior, excited data moves the heater scale
-        and thermal parameters substantially off a wrong prior.
+        """With the default (light) prior, excited data moves the thermal
+        parameters substantially off a wrong prior.
 
         This guards against a heavy prior pinning the estimate near its
         starting value — the symptom that made identification look
         unresponsive even under strong heater excitation.  Only *movement off
         the prior* is asserted (not the exact recovered values): a single room
-        at constant outdoor temperature has a scale/mass/gain degeneracy, so
+        at constant outdoor temperature has a mass/gain degeneracy, so
         the data can be fitted by more than one parameter combination.
         """
-        # Truth: lighter mass and a clearly non-unit heater scale.
+        # Truth: lighter mass.
         true_room = _make_single_room(thermal_mass=3_000_000.0, r_external=0.08)
         sources = _make_sources([true_room])
-        sources[0].power_scale = 1.6
         history = _generate_history_with_extras(
             [true_room], sources, n_steps=180, seed=3,
         )
@@ -243,7 +242,6 @@ class TestKalmanMLEstimator:
         # Fit from a wrong prior with the DEFAULT estimator (no explicit reg).
         prior_room = _make_single_room(thermal_mass=6_000_000.0, r_external=0.04)
         prior_sources = _make_sources([prior_room])
-        prior_sources[0].power_scale = 1.0
         estimator = KalmanMLEstimator(
             [prior_room], prior_sources, dt=60.0, use_nstep_pem=False,
         )
@@ -256,12 +254,6 @@ class TestKalmanMLEstimator:
         recovered_mass = result["estimated_params"]["living_room"]["thermal_mass"]
         assert recovered_mass < 5_000_000.0, (
             f"thermal mass stayed pinned near the prior: {recovered_mass}"
-        )
-        # The heater scale must move clearly away from its unit prior — the data
-        # (not the prior) decides where it lands.
-        scale = result["estimated_heater_scales"]["living_room_heater"]
-        assert abs(scale - 1.0) > 0.2, (
-            f"heater scale stayed pinned near the unit prior: {scale}"
         )
 
     def test_result_contains_required_keys(self, single_room_estimate_result):
@@ -364,17 +356,14 @@ def _generate_history_with_extras(
 
 
 @pytest.mark.slow
-class TestJointInternalGainAndHeaterScale:
-    """Recovery of the new joint parameters from synthetic data."""
+class TestJointInternalGain:
+    """Recovery of the joint parameters from synthetic data."""
 
     def test_result_contains_new_keys(self, single_room_estimate_result):
         result = single_room_estimate_result
-        for key in (
-            "estimated_internal_gains",
-            "estimated_heater_scales",
-            "identifiable_sources",
-        ):
-            assert key in result, f"missing new key: {key}"
+        assert "estimated_internal_gains" in result
+        assert "estimated_heater_scales" not in result
+        assert "identifiable_sources" not in result
 
     def test_internal_gain_is_recovered(self):
         """A 500 W constant gain baked into the data should be recovered.
@@ -410,40 +399,6 @@ class TestJointInternalGainAndHeaterScale:
         assert abs(recovered - true_gain) < 400.0, (
             f"recovered Q_int={recovered} W, expected ≈ {true_gain} W"
         )
-
-    def test_heater_scale_always_estimated_when_excited(self):
-        """The heater scale is always part of the joint estimate."""
-        rooms = [_make_single_room()]
-        sources = _make_sources(rooms)
-        estimator = KalmanMLEstimator(rooms, sources, dt=60.0)
-        history = _generate_history_with_extras(rooms, sources, n_steps=120)
-        result = estimator.estimate(history)
-        assert result["success"]
-        # α is treated like every other parameter: always present, never gated.
-        assert "living_room_heater" in result["identifiable_sources"]
-        assert "living_room_heater" in result["estimated_heater_scales"]
-
-    def test_heater_scale_stays_near_unit_when_constant(self):
-        """Constant duty cycle → α is still estimated but stays near 1.0.
-
-        With no duty-cycle excitation the scale trades off with the internal
-        gain, so the light prior keeps it close to the unit starting value
-        rather than dropping it from the parameter vector entirely.
-        """
-        rooms = [_make_single_room()]
-        sources = _make_sources(rooms)
-        estimator = KalmanMLEstimator(rooms, sources, dt=60.0)
-        constant_pattern = [0.5] * 120
-        history = _generate_history_with_extras(
-            rooms, sources, n_steps=120, heating_pattern=constant_pattern,
-        )
-        result = estimator.estimate(history)
-        assert result["success"]
-        # α is always estimated now (never gated out)…
-        assert "living_room_heater" in result["identifiable_sources"]
-        # …but with no excitation it remains close to the unit prior.
-        scale = result["estimated_heater_scales"]["living_room_heater"]
-        assert 0.5 < scale < 2.0, f"scale drifted without excitation: {scale}"
 
     def test_joint_fit_improves_over_no_internal_gain(self):
         """If true model has 800 W internal gain, joint fit should achieve
@@ -504,7 +459,7 @@ class TestObjectiveScaling:
         hist_short = _generate_history(_true_rooms(), sources, n_steps=120, seed=1)
         hist_long = _generate_history(_true_rooms(), sources, n_steps=240, seed=1)
 
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[],
+        layout = _ThetaLayout(n_rooms=1,
                               identifiable_pairs=[])
         theta = np.concatenate([
             estimator._log_mass_prior,
@@ -538,7 +493,7 @@ class TestAnalyticalGradient:
         history = _generate_history(rooms, sources, n_steps=MIN_HISTORY_STEPS + 10)
         return estimator, history
 
-    def _run_grad_check(self, rooms, sources, identifiable_sources=None,
+    def _run_grad_check(self, rooms, sources,
                         identifiable_pairs=None, eps=1e-4, rtol=0.02):
         """
         Compare the analytical gradient from _cd_ped_neg_ll_and_grad against
@@ -548,14 +503,11 @@ class TestAnalyticalGradient:
         history = _generate_history(rooms, sources, n_steps=60, seed=99)
         std_history = estimator._convert_history_std(history, use_ym=True)
 
-        if identifiable_sources is None:
-            identifiable_sources = []
         if identifiable_pairs is None:
             identifiable_pairs = []
 
         layout = _ThetaLayout(
             n_rooms=estimator._n,
-            identifiable_sources=identifiable_sources,
             identifiable_pairs=identifiable_pairs,
         )
         import math as _math
@@ -564,8 +516,6 @@ class TestAnalyticalGradient:
             estimator._log_mass_prior,
             estimator._log_r_prior,
             estimator._q_int_prior,
-            np.array([estimator._log_alpha_prior_full[s]
-                      for s in identifiable_sources]),
             np.array([estimator._connection_r_priors[
                           estimator._connection_pairs.index(p)]
                       for p in identifiable_pairs])
@@ -617,12 +567,6 @@ class TestAnalyticalGradient:
         sources = _make_sources(rooms)
         self._run_grad_check(rooms, sources)
 
-    def test_gradient_with_log_alpha(self):
-        """Gradient includes log_alpha when source is identifiable."""
-        rooms = [_make_single_room()]
-        sources = _make_sources(rooms)
-        self._run_grad_check(rooms, sources, identifiable_sources=[0])
-
     def test_gradient_with_inter_room_resistance(self):
         """Gradient includes log_r_ij when inter-room pair is identifiable."""
         rooms = _make_two_rooms()
@@ -631,11 +575,10 @@ class TestAnalyticalGradient:
         self._run_grad_check(rooms, sources, identifiable_pairs=[(0, 1)])
 
     def test_gradient_full_parameter_set(self):
-        """Full two-room parameter set including alpha and inter-room R."""
+        """Full two-room parameter set including inter-room R."""
         rooms = _make_two_rooms()
         sources = _make_sources(rooms)
         self._run_grad_check(
             rooms, sources,
-            identifiable_sources=[0, 1],
             identifiable_pairs=[(0, 1)],
         )

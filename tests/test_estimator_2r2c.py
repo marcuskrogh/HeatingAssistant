@@ -73,19 +73,18 @@ class TestThetaLayout:
     def test_extended_blocks_are_indexed_after_legacy_blocks(self):
         layout = _ThetaLayout(
             n_rooms=2,
-            identifiable_sources=[0],
             identifiable_pairs=[(0, 1)],
             identifiable_solar=[0, 1],
             identifiable_splits=[1],
         )
-        # 3n legacy + t_wall_init (n) + alpha + r_ij + solar + c_air + r_aw
-        assert layout.size == 8 + 1 + 1 + 2 + 1 + 1
-        assert layout.idx_log_solar == (10, 12)
-        assert layout.idx_c_air == (12, 13)
-        assert layout.idx_r_aw == (13, 14)
+        # 3n legacy + t_wall_init (n) + r_ij + solar + c_air + r_aw
+        assert layout.size == 8 + 1 + 2 + 1 + 1
+        assert layout.idx_log_solar == (9, 11)
+        assert layout.idx_c_air == (11, 12)
+        assert layout.idx_r_aw == (12, 13)
 
     def test_all_gates_closed_reproduces_legacy_size(self):
-        layout = _ThetaLayout(n_rooms=3, identifiable_sources=[],
+        layout = _ThetaLayout(n_rooms=3,
                               identifiable_pairs=[])
         assert layout.size == 12
 
@@ -119,7 +118,6 @@ class TestAnalyticGradient2R2C:
 
         layout = _ThetaLayout(
             n_rooms=2,
-            identifiable_sources=[0, 1],
             identifiable_pairs=[(0, 1)],
             identifiable_solar=[0],
             identifiable_splits=[0, 1],
@@ -129,7 +127,6 @@ class TestAnalyticGradient2R2C:
             est._log_r_prior - 0.05,
             np.array([30.0, -20.0]),          # q_int
             np.array([0.0, 0.0]),             # t_wall_init (per room)
-            np.array([0.05, -0.04]),          # log_alpha
             np.array([math.log(0.5)]),        # log_r_ij
             np.array([0.1]),                  # log_solar room a
             np.array([0.08, 0.06]),           # c_air

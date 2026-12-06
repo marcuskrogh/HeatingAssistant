@@ -470,13 +470,20 @@ export function setupDatasetsAndExperiments(ctx) {
   function loadDataset(datasetId, datasets) {
     const ds = (datasets || lastDatasets).find((d) => d.id === datasetId);
     if (!ds) return;
-    if (ds.data_start_ts != null) {
-      windowStartInput.value = toDatetimeLocal(new Date(ds.data_start_ts * 1000));
+    const applyWindow = () => {
+      if (ds.data_start_ts != null) {
+        windowStartInput.value = toDatetimeLocal(new Date(ds.data_start_ts * 1000));
+      }
+      if (ds.data_end_ts != null) {
+        windowEndInput.value = toDatetimeLocal(new Date(ds.data_end_ts * 1000));
+      }
+      applyWindowMode('custom');
+    };
+    if (typeof ctx.preserveDatasetSelection === 'function') {
+      ctx.preserveDatasetSelection(applyWindow);
+    } else {
+      applyWindow();
     }
-    if (ds.data_end_ts != null) {
-      windowEndInput.value = toDatetimeLocal(new Date(ds.data_end_ts * 1000));
-    }
-    applyWindowMode('custom');
     setSelectedDataset(ds.id, ds.name);
   }
 

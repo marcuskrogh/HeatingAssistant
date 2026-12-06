@@ -23,7 +23,7 @@ def _model():
 
 
 def _heater(scale=1.0):
-    return ElectricHeater("h", "studio", 3000.0, power_scale=scale)
+    return ElectricHeater("h", "studio", 3000.0)
 
 
 def _history(dt=900.0, n=80, u=0.8):

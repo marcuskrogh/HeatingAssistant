@@ -13,12 +13,11 @@ class GenericThermostat(HeatSource):
     heater, fan heater with climate entity, underfloor thermostat without a
     known power rating breakdown).
 
-    Physics: linear, Q = max_power × power_scale × u (no explicit efficiency
-    parameter — the identified power_scale absorbs any deviation from the
-    nominal rating).  Set ``max_power`` to the best available estimate of the
-    device's rated thermal output; the parameter estimator will refine it.
+    Physics: linear, Q = max_power × u (no explicit efficiency
+    parameter).  Set ``max_power`` to the best available estimate of the
+    device's rated thermal output.
 
-    ``elec_per_unit_heat`` is set equal to ``max_power × power_scale``,
+    ``elec_per_unit_heat`` is set equal to ``max_power``,
     matching a resistive-electric assumption.  If the device is gas-fired,
     use ``gas_heater`` instead.
     """
@@ -30,17 +29,16 @@ class GenericThermostat(HeatSource):
         max_power: float,
         max_temp_offset: float = 5.0,
         heater_entity: Optional[str] = None,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
     ) -> None:
-        super().__init__(name, room, max_power, heater_entity, power_scale, emitter_time_constant)
+        super().__init__(name, room, max_power, heater_entity, emitter_time_constant)
         if max_temp_offset < 0.0:
             raise ValueError(f"max_temp_offset must be >= 0; got {max_temp_offset}")
         self.max_temp_offset = max_temp_offset
-        self._gain: float = max_power * self._power_scale
+        self._gain: float = max_power
 
-    def _recompute_power_scaled_gains(self) -> None:
-        self._gain = self.max_power * self._power_scale
+    def _recompute_gains(self) -> None:
+        self._gain = self.max_power
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
         return self._gain * setpoint_fraction
