@@ -1,4 +1,4 @@
-import { TimeSeriesChart, forecastToDataPoints, forecastToEnabledPoints } from '../components/time-series-chart.js?v=158';
+import { TimeSeriesChart, forecastToDataPoints, forecastToEnabledPoints } from '../components/time-series-chart.js?v=159';
 import { CHART_HEIGHT_PRIMARY, CHART_HEIGHT_SECONDARY } from '../components/chart-theme.js?v=157';
 import { createGauge, updateGauge } from '../components/gauge.js?v=127';
 import { createClimateCard } from '../components/climate-card.js?v=124';
@@ -41,8 +41,9 @@ import {
   extendDatasetToNow,
   computeYLimits,
   updatePowerChartBounds,
-} from '../charts/room-charts.js?v=159';
-import { loadChartsData } from './room-detail-history.js?v=146';
+  powerGaugeBounds,
+} from '../charts/room-charts.js?v=160';
+import { loadChartsData } from './room-detail-history.js?v=147';
 
 // Fallback power-gauge span used until the room forecast supplies the actual
 // heating/cooling capacity for this room.
@@ -385,14 +386,12 @@ export function renderRoomDetail(container, roomSlug, rooms, state, connection, 
     const roomForecast = forecasts?.rooms?.[roomSlug] || null;
     latestForecastRoom = roomForecast;
     applyExperimentBands();
-    // Keep the power gauge and chart corridor aligned with the refreshed
-    // rated capacity whenever the MPC publishes a new forecast.
+    // Keep the power gauge and chart bounds aligned with the refreshed
+    // capacity whenever the MPC publishes a new forecast.
     if (roomForecast) {
-      const gaugeMax = roomForecast.current_rated_max_power ?? roomForecast.max_power;
-      if (gaugeMax != null) powerBounds.max = gaugeMax;
-      const gaugeMin = roomForecast.max_cooling_power
-        ?? roomForecast.current_max_cooling_power;
-      if (gaugeMin != null) powerBounds.min = -gaugeMin;
+      const gauge = powerGaugeBounds(roomForecast);
+      if (gauge.max != null) powerBounds.max = gauge.max;
+      if (gauge.min != null) powerBounds.min = gauge.min;
       paintPowerGauge(entityValue(latestState, room.entities['heating_power_measured']), computeRoomOff(latestState, roomSlug));
     }
     const priceForecast = forecastToDataPoints(forecasts?.price_forecast || [], 'price');
@@ -469,12 +468,11 @@ export function renderRoomDetail(container, roomSlug, rooms, state, connection, 
   // we re-fetch forecasts (a slow plan can land without a new 15 min tick).
   const lastRunTs = { value: null, sensorEntities: [] };
   const onChartsReady = (roomForecast, priceForecast) => {
-    // Scale the power gauge to rated heating/cooling capacity (no sysid scale).
-    const gaugeMax = roomForecast?.current_rated_max_power ?? roomForecast?.max_power;
-    if (gaugeMax != null) powerBounds.max = gaugeMax;
-    const gaugeMin = roomForecast?.max_cooling_power
-      ?? roomForecast?.current_max_cooling_power;
-    if (gaugeMin != null) powerBounds.min = -gaugeMin;
+    // Scale the power gauge to the heat pump's present max heating/cooling
+    // power, or the rated capacity when the forecast has no power trace.
+    const gauge = powerGaugeBounds(roomForecast);
+    if (gauge.max != null) powerBounds.max = gauge.max;
+    if (gauge.min != null) powerBounds.min = gauge.min;
     // Same forecast block feeds the experiment-band grid alignment.
     latestForecastRoom = roomForecast || null;
     applyExperimentBands();

@@ -1,6 +1,6 @@
 import { deleteDataset, createDataset } from '../ha-services.js?v=131';
 import { createCollapsible } from '../components/collapsible.js?v=131';
-import { makeDataset } from '../components/time-series-chart.js?v=158';
+import { makeDataset } from '../components/time-series-chart.js?v=159';
 
 function _fmtTs(ts) {
   if (ts == null) return '—';
