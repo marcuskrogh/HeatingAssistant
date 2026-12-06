@@ -4,6 +4,12 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.7
+
+- Each forecast step now includes the planned delivered heat (`delivered_thermal_power_W`), in addition to the heat limits, electrical power and coefficient of performance already published in 2026.12.5 (PR #736).
+- Solar-forecast timestamps that have a timezone are converted to UTC before the sun position is calculated, so a Copenhagen-local time is no longer treated as UTC (PR #738).
+- The power plots on the room page and the Tuning preview keep their original design. The heat pump's time-varying heating and cooling limits are shown only as light red shading, with electrical power and the coefficient of performance in the tooltip (PR #739). The living-room heat limit in those plots stays the meter-fitted value from 2026.12.5 until the datasheet re-fit in PR #750.
+
 # 2026.12.6
 
 - On the Parameter estimation page, loading a stored dataset and then running Open loop, Open loop simulation, or EKF reconstruction uses that dataset. The plots already followed the loaded set; the run had kept the live window.
