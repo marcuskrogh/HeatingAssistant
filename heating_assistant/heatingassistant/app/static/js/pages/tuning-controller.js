@@ -5,7 +5,6 @@ import {
   loadChartJs,
 } from '../components/time-series-chart.js?v=159';
 import { CHART_HEIGHT_PRIMARY, CHART_HEIGHT_SECONDARY } from '../components/chart-theme.js?v=157';
-import { formatPowerKw } from '../utils.js?v=127';
 import {
   buildTemperatureChart,
   buildPowerChart,
@@ -381,9 +380,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
     }),
     power: new TimeSeriesChart(previewChartsEl.querySelector('[data-chart="power"]'), {
       title: 'HEATING POWER & PRICE',
-      yLabel: 'Power (kW)',
-      yTickFormat: (v) => Number(v).toFixed(1),
-      yValueFormat: formatPowerKw,
+      yLabel: 'kW',
       y2: true,
       y2Label: 'Price',
       height: CHART_HEIGHT_SECONDARY,

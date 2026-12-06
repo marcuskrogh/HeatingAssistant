@@ -432,7 +432,7 @@ export function renderRoomDetail(container, roomSlug, rooms, state, connection, 
 
   const powerChart = new TimeSeriesChart(powerChartEl, {
     title: 'HEATING POWER & PRICE',
-    yLabel: 'Power (kW)',
+    yLabel: 'kW',
     yTickFormat: POWER_KW_TICK,
     yValueFormat: formatPowerKw,
     y2: true,

@@ -1,7 +1,8 @@
 /**
- * Heat-pump power plot: delivered heat, time-varying max heating and cooling,
- * electrical power and COP from the per-step forecast fields (PR #736), with
- * the old capacity corridor kept when those fields are missing.
+ * Heat-pump power plot: the original power chart design, with the shaded
+ * infeasible regions following the time-varying max heating and max cooling
+ * power from the per-step forecast fields (PR #736).  Electrical power and COP
+ * appear only in the tooltip.  Rooms without those fields keep the rated corridor.
  *
  * Run: node tests/panel_heat_pump_power.harness.mjs
  */
@@ -66,8 +67,7 @@ assert(cool.maxHeating.length === 5, 'max heating on every step');
 assert(Math.abs(cool.maxHeating[0].y - 2.5928) < 1e-9, 'max heating in kW');
 assert(cool.maxHeating[2].y < cool.maxHeating[4].y, 'max heating follows outdoor temperature');
 assert(cool.maxCooling.length === 5 && cool.maxCooling.every((p) => p.y < 0), 'max cooling plotted below zero');
-assert(Math.abs(cool.delivered[0].y - 2.2306) < 1e-9, 'delivered heat in kW');
-assert(Math.abs(cool.electrical[0].y - 2230.6 / 4.361 / 1000) < 1e-9, 'electrical power in kW');
+assert(Math.abs(cool.electricalKw.get(T0) - 2230.6 / 4.361 / 1000) < 1e-9, 'electrical power in kW');
 assert(cool.cop.get(T0) === 4.361 && !cool.cop.has(T0 + 3 * STEP), 'null COP is left out');
 
 const heatOnly = charts.heatPumpTrace(heatOnlyRoom);
@@ -91,37 +91,51 @@ function fakeChart() {
   };
 }
 const labels = (c) => c.rendered.datasets.map((d) => d.label);
+const dsOf = (c, label) => c.rendered.datasets.find((d) => d.label === label);
 const price = [{ x: T0, y: 1.5 }];
+const planned = [{ x: T0, y: 2230.6 }];
 
 let c = fakeChart();
-charts.buildPowerChart(c, [], [], [], price, coolRoom, T0, { forecastOnly: true });
-for (const label of ['Delivered heat', 'Max heating', 'Max cooling', 'Electrical power']) {
-  assert(labels(c).includes(label), `cooling room shows ${label}`);
+charts.buildPowerChart(c, [], planned, [], price, coolRoom, T0, { forecastOnly: true });
+assert(JSON.stringify(labels(c)) === JSON.stringify(['Planned Power', 'Price', 'Heating Capacity', 'Cooling Capacity']),
+  `original series only: ${labels(c)}`);
+for (const label of ['Heating Capacity', 'Cooling Capacity']) {
+  const d = dsOf(c, label);
+  assert(d.borderColor === 'transparent' && d.pointRadius === 0, `${label} draws no line`);
+  assert(d.backgroundColor === 'rgba(229,115,115,0.12)', `${label} is shaded with the original colour`);
 }
-assert(!labels(c).includes('Planned Power'), 'planned label replaced by delivered heat');
-assert(!labels(c).includes('Heating Capacity'), 'no static capacity corridor with the trace');
+assert(dsOf(c, 'Heating Capacity').fill === 'end' && dsOf(c, 'Cooling Capacity').fill === 'start', 'shading fills toward the axis edges');
+const heatPts = dsOf(c, 'Heating Capacity').data;
+assert(heatPts.length === 5 && heatPts[2].y < heatPts[4].y, 'heating shade follows the time-varying max heating');
+assert(dsOf(c, 'Cooling Capacity').data.every((p) => p.y < 0), 'cooling shade is below zero');
 const yMaxCool = c.rendered.limits.yMax;
 assert(yMaxCool < 4.0, `axis follows the trace, not the 4.5 kW rating (yMax ${yMaxCool})`);
 assert(c.rendered.limits.yMin < -1.4, 'axis reaches max cooling');
-const maxCoolDs = c.rendered.datasets.find((d) => d.label === 'Max cooling');
-assert(maxCoolDs.tooltipMagnitude === true, 'max cooling tooltip shows a magnitude');
-const lines = c.tooltip([{ parsed: { x: T0 } }]);
-assert(lines.length === 1 && lines[0] === 'Coefficient of performance: 4.36', `COP tooltip line: ${lines}`);
-assert(c.tooltip([{ parsed: { x: T0 + 3 * STEP } }]).length === 0, 'no COP line when COP is null');
+let lines = c.tooltip([{ parsed: { x: T0 } }]);
+assert(lines.length === 2 && lines[0].startsWith('Electrical power: 0.5 kW')
+  && lines[1] === 'Coefficient of performance: 4.36', `tooltip lines: ${lines}`);
+lines = c.tooltip([{ parsed: { x: T0 + 3 * STEP } }]);
+assert(lines.length === 1 && lines[0].startsWith('Electrical power'), 'no COP line when COP is null');
+
+// History window: the shading holds the first step's limits flat before the forecast.
+c = fakeChart();
+charts.buildPowerChart(c, [{ x: T0 - STEP, y: 600 }], planned, [], price, coolRoom, T0 - 12 * STEP);
+const withHistory = dsOf(c, 'Heating Capacity').data;
+assert(withHistory.length === 6 && withHistory[0].x === T0 - 12 * STEP && withHistory[0].y === withHistory[1].y,
+  'history window holds the first step flat');
 
 c = fakeChart();
-charts.buildPowerChart(c, [], [], [], price, heatOnlyRoom, T0, { forecastOnly: true });
-assert(labels(c).includes('Max heating') && !labels(c).includes('Max cooling'), 'heat-only room has no max cooling');
+charts.buildPowerChart(c, [], planned, [], price, heatOnlyRoom, T0, { forecastOnly: true });
+assert(labels(c).includes('Heating Capacity') && !labels(c).includes('Cooling Capacity'), 'heat-only room shades no cooling');
 assert(c.rendered.limits.yMin < 0.01, 'heat-only axis still includes zero');
 
 c = fakeChart();
 charts.buildPowerChart(c, [], [{ x: T0, y: 700 }], [], price, heaterRoom, T0, { forecastOnly: true });
-assert(labels(c).includes('Planned Power'), 'fallback keeps Planned Power');
-assert(labels(c).includes('Heating Capacity'), 'fallback keeps the capacity corridor');
-assert(!labels(c).includes('Max heating') && !labels(c).includes('Electrical power'), 'fallback adds no trace series');
-assert(c.tooltip === null, 'fallback has no COP tooltip');
+assert(labels(c).includes('Planned Power') && labels(c).includes('Heating Capacity'), 'fallback keeps the corridor');
+assert(dsOf(c, 'Heating Capacity').data[0].y === 1.5, 'fallback shades from heating_capacity');
+assert(c.tooltip === null, 'fallback has no extra tooltip lines');
 
-// ---- updatePowerChartBounds: fallback chart gains the trace on refresh ------
+// ---- updatePowerChartBounds: a fallback chart follows the trace on refresh ---
 c = fakeChart();
 charts.buildPowerChart(c, [{ x: T0 - STEP, y: 600 }], [{ x: T0, y: 700 }], [], price, heaterRoom, T0 - 12 * STEP);
 c._chart = {
@@ -130,18 +144,15 @@ c._chart = {
   update() { this.updated = true; },
 };
 charts.updatePowerChartBounds(c, coolRoom, T0 - 12 * STEP);
-const after = c._chart.data.datasets.map((d) => d.label);
-assert(after.includes('Delivered heat') && !after.includes('Planned Power'), 'refresh renames planned to delivered');
-assert(after.includes('Max heating') && after.includes('Max cooling'), 'refresh adds the trace bounds');
-assert(!after.includes('Heating Capacity'), 'refresh drops the static corridor');
+const after = c._chart.data.datasets;
+assert(after.some((d) => d.label === 'Planned Power'), 'refresh keeps the Planned Power line');
+assert(after.find((d) => d.label === 'Heating Capacity').data[1].y === 2.5928, 'refresh moves the heating shade to the trace');
+assert(after.some((d) => d.label === 'Cooling Capacity'), 'refresh adds the cooling shade');
 assert(c._chart.options.scales.y.max < 4.0, 'refresh rescales to the trace');
-assert(typeof c.tooltip === 'function', 'refresh sets the COP tooltip');
+assert(typeof c.tooltip === 'function', 'refresh sets the tooltip lines');
 
 charts.updatePowerChartBounds(c, heaterRoom, T0 - 12 * STEP);
-const back = c._chart.data.datasets.map((d) => d.label);
-assert(back.includes('Planned Power') && back.includes('Heating Capacity'), 'refresh falls back cleanly');
-assert(!back.includes('Max heating') && !back.includes('Electrical power'), 'fallback refresh removes trace series');
-const planned = c._chart.data.datasets.find((d) => d.label === 'Planned Power');
-assert(planned.data.length === 5 && planned.data[0].y === 0.7, 'fallback refresh reloads heating_power');
+assert(c._chart.data.datasets.find((d) => d.label === 'Heating Capacity').data.at(-1).y === 1.5, 'refresh falls back cleanly');
+assert(c.tooltip === null, 'fallback refresh clears the tooltip lines');
 
 console.log('panel_heat_pump_power harness: ok');

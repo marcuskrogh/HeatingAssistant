@@ -313,10 +313,8 @@ export class TimeSeriesChart {
         if (val == null) return context.dataset.label;
         const axisId = context.dataset.yAxisID || 'y';
         const fmt = axisId === 'y2' ? y2ValueFormat : yValueFormat;
-        // A series drawn below zero for display (max cooling) reads as a magnitude.
-        const shown = context.dataset.tooltipMagnitude ? Math.abs(val) : val;
-        if (fmt) return `${context.dataset.label}: ${fmt(shown)}`;
-        return `${context.dataset.label}: ${shown}`;
+        if (fmt) return `${context.dataset.label}: ${fmt(val)}`;
+        return `${context.dataset.label}: ${val}`;
       },
     };
   }
@@ -414,7 +412,6 @@ export function makeDataset(label, data, color, options = {}) {
   if (options.pointBackgroundColor) ds.pointBackgroundColor = options.pointBackgroundColor;
   if (options.pointBorderColor) ds.pointBorderColor = options.pointBorderColor;
   if (options.segment) ds.segment = options.segment;
-  if (options.tooltipMagnitude) ds.tooltipMagnitude = true;
 
   return ds;
 }
