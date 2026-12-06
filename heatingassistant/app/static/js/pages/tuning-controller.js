@@ -38,16 +38,23 @@ const MODE_CARDS = [
 const SHARED_LIVE_PARAM_DEFS = [
   { key: 'comfort_offset', label: 'Comfort offset', unit: '°C', hint: 'Half-width of the comfort band around the setpoint.', step: 0.1, parse: parseFloat },
   { key: 'energy_price_weight', label: 'Price sensitivity', unit: '', hint: 'How strongly a high electricity price pushes the plan toward less electrical heat (0 = ignore price).', step: 0.1, parse: parseFloat },
-  { key: 'smoothing_weight', label: 'Output smoothing', unit: '', hint: 'Penalty on changing the heater command from one interval to the next.', step: 0.05, parse: parseFloat },
-  { key: 'soft_constraint_weight', label: 'Comfort-band penalty', unit: '', hint: 'How hard leaving the comfort band is penalised. Larger values fight harder to stay inside.', step: 1, parse: parseFloat },
+  { key: 'input_rate_of_movement_penalty', label: 'Input rate of movement penalty', unit: '', hint: 'Quadratic penalty on how much a heater command changes from one step to the next. A room with no value of its own uses this house value.', step: 0.05, parse: parseFloat },
+  { key: 'soft_constraint_weight', label: 'Comfort-band violation penalty', unit: '', hint: 'Quadratic penalty for leaving the comfort band. Larger values fight harder to stay inside. A room with no value of its own uses this house value.', step: 1, parse: parseFloat },
+  { key: 'soft_constraint_linear_weight', label: 'Comfort-band violation linear penalty', unit: '', hint: 'Extra penalty that grows in proportion to how far a room is outside the band. The nonlinear planner does not use this term (0 = off). A room with no value of its own uses this house value.', step: 1, parse: parseFloat },
+  { key: 'tracking_weight', label: 'Setpoint deviation penalty', unit: '', hint: 'Quadratic penalty on the gap between room temperature and the setpoint, including inside the band. The nonlinear planner does not use this term (0 = stay inside the band only). A room with no value of its own uses this house value.', step: 0.1, parse: parseFloat },
   { key: 'nmpc_max_compute_s', label: 'Max compute time', unit: 's', hint: 'Wall-clock cap for one planner solve. The solver stops at this limit and keeps the best plan found so far (default 60).', step: 1, parse: parseFloat },
 ];
 
 const LINEAR_LIVE_PARAM_DEFS = [
-  { key: 'tracking_weight', label: 'Setpoint pull', unit: '', hint: 'How hard the linear planner pulls toward the exact setpoint while already inside the band (0 = stay inside the band only).', step: 0.1, parse: parseFloat },
-  { key: 'energy_weight', label: 'Heater-effort penalty', unit: '', hint: 'Penalty on heater command size itself, separate from electricity price.', step: 0.01, parse: parseFloat },
-  { key: 'soft_constraint_linear_weight', label: 'Outside-band linear penalty', unit: '', hint: 'Extra steadily growing penalty the further outside the band (0 = off).', step: 1, parse: parseFloat },
+  { key: 'energy_weight', label: 'Heater-effort penalty', unit: '', hint: 'Penalty on heater command size itself, separate from electricity price. One house-wide value, used by the linear planner.', step: 0.01, parse: parseFloat },
   { key: 'terminal_weight', label: 'End-of-horizon weight', unit: '', hint: 'How strongly the last predicted step should still be near the setpoint (must be at least 1).', step: 1, parse: parseFloat },
+];
+
+const ROOM_WEIGHT_DEFS = [
+  { key: 'input_rate_of_movement_penalty', label: 'Input rate of movement penalty', step: 0.05, parse: parseFloat },
+  { key: 'soft_constraint_weight', label: 'Comfort-band violation penalty', step: 1, parse: parseFloat },
+  { key: 'soft_constraint_linear_weight', label: 'Comfort-band violation linear penalty', step: 1, parse: parseFloat },
+  { key: 'tracking_weight', label: 'Setpoint deviation penalty', step: 0.1, parse: parseFloat },
 ];
 
 const SHARED_RESTART_PARAM_DEFS = [
@@ -81,7 +88,7 @@ const DEFAULTS = {
   tracking_weight: 0.0,
   energy_weight: 0.01,
   energy_price_weight: 1.0,
-  smoothing_weight: 0.1,
+  input_rate_of_movement_penalty: 0.1,
   soft_constraint_weight: 10.0,
   soft_constraint_linear_weight: 0.0,
   terminal_weight: 100.0,
@@ -252,12 +259,12 @@ function renderTuningIndex(container, rooms, connection, hass) {
 
   appendParamSubsection(
     'Shared with both planners',
-    'Comfort band, electricity price, command smoothing, band-exit penalty, and max compute time. Applied on the next planning cycle after you save.',
+    'Comfort band, electricity price, the house penalties rooms inherit, and max compute time. Applied on the next planning cycle after you save.',
     SHARED_LIVE_PARAM_DEFS,
   );
   const linearLiveSubsection = appendParamSubsection(
     'Linear MPC cost weights',
-    'Extra terms on the linear quadratic program. The nonlinear planner does not use these.',
+    'Heater-effort penalty and end-of-horizon weight. The nonlinear planner does not use these. Heater effort stays one house-wide number.',
     LINEAR_LIVE_PARAM_DEFS,
   );
   const linearSubsection = appendParamSubsection(
@@ -283,6 +290,131 @@ function renderTuningIndex(container, rooms, connection, hass) {
     inputs[def.key] = hidden;
   }
   container.appendChild(formSection);
+
+  const roomWeightSection = document.createElement('div');
+  roomWeightSection.className = 'card tuning-section';
+  const roomWeightTitle = document.createElement('div');
+  roomWeightTitle.className = 'tuning-section__title';
+  roomWeightTitle.textContent = 'Per-room penalties';
+  roomWeightSection.appendChild(roomWeightTitle);
+  const roomWeightDesc = document.createElement('p');
+  roomWeightDesc.className = 'tuning-section__desc';
+  roomWeightDesc.textContent = 'Each room can use the house penalty or its own. A checked box means the room inherits the house value shown above.';
+  roomWeightSection.appendChild(roomWeightDesc);
+  const roomWeightEditors = {};
+
+  function formatWeight(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '';
+    return String(Math.round(number * 1e6) / 1e6);
+  }
+
+  function houseDraft(key) {
+    const raw = inputs[key]?.value;
+    if (raw === '' || raw === undefined || raw === null) return DEFAULTS[key];
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) return parsed;
+    return DEFAULTS[key];
+  }
+
+  function storedRoomWeight(config, slug, key) {
+    const entry = config?.room_controller_weights?.[slug];
+    if (!entry || entry[key] === undefined || entry[key] === null || entry[key] === '') {
+      return null;
+    }
+    const number = Number(entry[key]);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  if (!rooms.length) {
+    const empty = document.createElement('p');
+    empty.className = 'tuning-section__desc';
+    empty.textContent = 'No rooms are configured yet.';
+    roomWeightSection.appendChild(empty);
+  }
+
+  for (const room of rooms) {
+    const card = document.createElement('div');
+    card.className = 'room-weight-card';
+    const heading = document.createElement('div');
+    heading.className = 'room-weight-card__name';
+    heading.textContent = room.name;
+    card.appendChild(heading);
+    roomWeightEditors[room.slug] = {};
+    for (const def of ROOM_WEIGHT_DEFS) {
+      const group = document.createElement('div');
+      group.className = 'form-group room-weight-card__field';
+      const label = document.createElement('label');
+      label.className = 'form-label';
+      label.htmlFor = `room-${room.slug}-${def.key}`;
+      label.textContent = def.label;
+      const input = document.createElement('input');
+      input.className = 'form-input';
+      input.type = 'number';
+      input.min = '0';
+      input.step = String(def.step);
+      input.id = `room-${room.slug}-${def.key}`;
+      const inheritLabel = document.createElement('label');
+      inheritLabel.className = 'room-weight-card__inherit';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = true;
+      const note = document.createElement('span');
+      note.className = 'room-weight-card__note';
+      inheritLabel.appendChild(checkbox);
+      inheritLabel.appendChild(note);
+      group.appendChild(label);
+      group.appendChild(input);
+      group.appendChild(inheritLabel);
+      card.appendChild(group);
+      roomWeightEditors[room.slug][def.key] = { input, checkbox, note, inherit: true, parse: def.parse };
+    }
+    roomWeightSection.appendChild(card);
+  }
+  container.appendChild(roomWeightSection);
+
+  function paintRoomWeight(slug, key, inherit, roomValue) {
+    const editor = roomWeightEditors[slug]?.[key];
+    if (!editor) return;
+    const house = houseDraft(key);
+    editor.inherit = inherit;
+    editor.checkbox.checked = inherit;
+    editor.input.disabled = inherit;
+    editor.input.value = formatWeight(inherit ? house : (roomValue ?? house));
+    editor.note.textContent = inherit
+      ? `Inherits the house value (${formatWeight(house)}).`
+      : `Room value. The house value is ${formatWeight(house)}.`;
+  }
+
+  function refreshInheritedRoomWeights() {
+    for (const room of rooms) {
+      for (const def of ROOM_WEIGHT_DEFS) {
+        const editor = roomWeightEditors[room.slug]?.[def.key];
+        if (editor?.inherit) paintRoomWeight(room.slug, def.key, true);
+      }
+    }
+  }
+
+  for (const room of rooms) {
+    for (const def of ROOM_WEIGHT_DEFS) {
+      const editor = roomWeightEditors[room.slug][def.key];
+      editor.checkbox.addEventListener('change', () => {
+        const inherit = editor.checkbox.checked;
+        const roomValue = inherit ? null : editor.parse(editor.input.value);
+        paintRoomWeight(room.slug, def.key, inherit, roomValue);
+        userEditing = true;
+        updatePendingIndicators();
+      });
+      editor.input.addEventListener('input', () => {
+        if (editor.inherit) return;
+        editor.note.textContent = `Room value. The house value is ${formatWeight(houseDraft(def.key))}.`;
+        userEditing = true;
+        updatePendingIndicators();
+      });
+    }
+  }
+
+  refreshInheritedRoomWeights();
 
   function syncModeParamVisibility() {
     linearLiveSubsection.hidden = selectedMode !== MPC_MODE_LINEAR;
@@ -394,11 +526,29 @@ function renderTuningIndex(container, rooms, connection, hass) {
     }),
   };
 
+  function collectRoomWeights() {
+    const out = {};
+    for (const room of rooms) {
+      const entry = {};
+      for (const def of ROOM_WEIGHT_DEFS) {
+        const editor = roomWeightEditors[room.slug]?.[def.key];
+        if (!editor || editor.inherit) {
+          entry[def.key] = null;
+        } else {
+          entry[def.key] = def.parse(editor.input.value);
+        }
+      }
+      out[room.slug] = entry;
+    }
+    return out;
+  }
+
   function collectConfiguredConfig() {
     syncTimingAliases();
     const cfg = { mpc_mode: selectedMode };
     for (const def of PARAM_DEFS) cfg[def.key] = def.parse(inputs[def.key].value);
     for (const def of WINDOW_DEFS) cfg[def.key] = def.parse(windowInputs[def.key].value);
+    cfg.room_controller_weights = collectRoomWeights();
     return cfg;
   }
 
@@ -406,7 +556,20 @@ function renderTuningIndex(container, rooms, connection, hass) {
     syncTimingAliases();
     const mpcData = { mpc_mode: selectedMode };
     for (const def of PARAM_DEFS) mpcData[def.key] = def.parse(inputs[def.key].value);
+    mpcData.room_controller_weights = collectRoomWeights();
     return mpcData;
+  }
+
+  function roomWeightsDiffer(configured, applied) {
+    for (const room of rooms) {
+      for (const def of ROOM_WEIGHT_DEFS) {
+        const next = configured[room.slug]?.[def.key] ?? null;
+        const prev = storedRoomWeight(applied, room.slug, def.key);
+        if (next === null && prev === null) continue;
+        if (next === null || prev === null || !valuesEqual(next, prev)) return true;
+      }
+    }
+    return false;
   }
 
   function hasPendingChanges() {
@@ -415,10 +578,24 @@ function renderTuningIndex(container, rooms, connection, hass) {
     if (coerceMode(configured.mpc_mode) !== coerceMode(appliedConfig.mpc_mode)) {
       return true;
     }
-    return ALL_PARAM_DEFS.some((def) => !valuesEqual(
+    if (ALL_PARAM_DEFS.some((def) => !valuesEqual(
       configured[def.key],
-      appliedConfig[def.key] ?? ALL_DEFAULTS[def.key],
-    ));
+      configValue(appliedConfig, def.key) ?? ALL_DEFAULTS[def.key],
+    ))) {
+      return true;
+    }
+    return roomWeightsDiffer(configured.room_controller_weights, appliedConfig);
+  }
+
+  function configValue(config, key) {
+    if (!config) return undefined;
+    if (config[key] !== undefined && config[key] !== null) return config[key];
+    if (key === 'input_rate_of_movement_penalty'
+      && config.smoothing_weight !== undefined
+      && config.smoothing_weight !== null) {
+      return config.smoothing_weight;
+    }
+    return undefined;
   }
 
   function hasPendingRestartChanges() {
@@ -469,7 +646,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
       const input = inputs[def.key] ?? windowInputs[def.key];
       if (!input) continue;
       const configured = def.parse(input.value);
-      const applied = appliedConfig?.[def.key] ?? ALL_DEFAULTS[def.key];
+      const applied = configValue(appliedConfig, def.key) ?? ALL_DEFAULTS[def.key];
       input.classList.toggle('form-input--modified', pending && !valuesEqual(configured, applied));
     }
     if (lookAheadInput && appliedConfig) {
@@ -478,6 +655,22 @@ function renderTuningIndex(container, rooms, connection, hass) {
         'form-input--modified',
         pending && Number.isFinite(hours) && !valuesEqual(hours, appliedLookAheadHours(appliedConfig)),
       );
+    }
+    if (appliedConfig) {
+      const configured = collectConfiguredConfig();
+      for (const room of rooms) {
+        for (const def of ROOM_WEIGHT_DEFS) {
+          const editor = roomWeightEditors[room.slug]?.[def.key];
+          if (!editor) continue;
+          const next = configured.room_controller_weights?.[room.slug]?.[def.key] ?? null;
+          const prev = storedRoomWeight(appliedConfig, room.slug, def.key);
+          const changed = pending && (
+            (next === null) !== (prev === null)
+            || (next !== null && prev !== null && !valuesEqual(next, prev))
+          );
+          editor.input.classList.toggle('form-input--modified', changed);
+        }
+      }
     }
   }
 
@@ -526,7 +719,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
     syncModeCards();
     syncModeParamVisibility();
     for (const def of PARAM_DEFS) {
-      const val = config[def.key];
+      const val = configValue(config, def.key);
       if (val !== undefined && val !== null) inputs[def.key].value = val;
     }
     for (const def of WINDOW_DEFS) {
@@ -535,6 +728,12 @@ function renderTuningIndex(container, rooms, connection, hass) {
     }
     fillLookAhead();
     syncTimingAliases();
+    for (const room of rooms) {
+      for (const def of ROOM_WEIGHT_DEFS) {
+        const stored = storedRoomWeight(config, room.slug, def.key);
+        paintRoomWeight(room.slug, def.key, stored === null, stored);
+      }
+    }
     updatePendingIndicators();
   }
 
@@ -544,6 +743,9 @@ function renderTuningIndex(container, rooms, connection, hass) {
     syncModeParamVisibility();
     for (const def of PARAM_DEFS) inputs[def.key].value = DEFAULTS[def.key];
     for (const def of WINDOW_DEFS) windowInputs[def.key].value = WINDOW_DEFAULTS[def.key];
+    for (const room of rooms) {
+      for (const def of ROOM_WEIGHT_DEFS) paintRoomWeight(room.slug, def.key, true);
+    }
     fillLookAhead();
     syncTimingAliases();
     updatePendingIndicators();
@@ -586,10 +788,18 @@ function renderTuningIndex(container, rooms, connection, hass) {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let destroyed = false;
 
+  const roomWeightInputs = rooms.flatMap((room) => (
+    ROOM_WEIGHT_DEFS.flatMap((def) => {
+      const editor = roomWeightEditors[room.slug]?.[def.key];
+      return editor ? [editor.input, editor.checkbox] : [];
+    })
+  ));
+
   const allParamInputs = [
     ...Object.values(inputs),
     ...Object.values(windowInputs),
     lookAheadInput,
+    ...roomWeightInputs,
   ];
 
   let userEditing = false;
@@ -598,6 +808,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
     inp.addEventListener('input', () => {
       userEditing = true;
       syncTimingAliases();
+      refreshInheritedRoomWeights();
       updatePendingIndicators();
     });
   });

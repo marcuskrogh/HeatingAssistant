@@ -75,10 +75,6 @@ def _single_room_theta(est, layout: _ThetaLayout) -> np.ndarray:
         est._q_int_prior,
         np.tile(est._t_wall_init_prior, layout.n_wall_segs),
     ]
-    if layout.identifiable_sources:
-        blocks.append(
-            np.array([est._log_alpha_prior_full[s] for s in layout.identifiable_sources])
-        )
     if layout.identifiable_pairs:
         blocks.append(
             np.array([
@@ -117,7 +113,7 @@ class TestThetaModelQuantities:
     def test_capacitance_and_conductance_split(self):
         room = make_single_room(thermal_mass=4_000_000.0, r_external=0.04)
         est = make_kalman_ml_estimator([room], [], dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta = _single_room_theta(est, layout)
 
         quants = _theta_model_quantities(est, layout, theta)
@@ -156,7 +152,6 @@ class TestBuildRoomsFromTheta:
         est = make_kalman_ml_estimator(rooms, make_electric_heaters(rooms), dt=60.0)
         layout = _ThetaLayout(
             n_rooms=2,
-            identifiable_sources=[],
             identifiable_pairs=[(0, 1)],
         )
         log_mass = np.log([4.5e6, 2.8e6])
@@ -177,7 +172,7 @@ class TestBuildRoomsFromTheta:
             Room("a", thermal_mass=5e6, r_external=0.05, temperature=20.0, ua_open=15.0),
         ]
         est = make_kalman_ml_estimator(rooms, [], dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         built = _build_rooms_from_theta(
             est, layout, est._log_mass_prior, est._log_r_prior, None,
         )
@@ -203,7 +198,7 @@ class TestBuildSystem:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta = _single_room_theta(est, layout)
 
         system = _build_parametric_system(est, layout, theta)
@@ -246,7 +241,7 @@ class TestPinLockedParams:
     def test_locks_thermal_mass_to_log_space(self):
         room = make_single_room()
         est = make_kalman_ml_estimator([room], [], dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta_prior = _single_room_theta(est, layout)
         bounds = [(lo, hi) for lo, hi in zip(
             np.full(layout.size, -10.0), np.full(layout.size, 10.0),
@@ -258,7 +253,6 @@ class TestPinLockedParams:
             theta_prior,
             {"thermal_mass": {"living_room": 6_000_000.0}},
             layout,
-            layout.identifiable_sources,
             layout.identifiable_solar,
             layout.identifiable_splits,
         )
@@ -274,7 +268,7 @@ class TestPhysicsInformedTheta:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         history = generate_history([room], sources, n_steps=10)
         std = _to_std_history(est, history)
         theta_prior = _single_room_theta(est, layout)
@@ -291,7 +285,7 @@ class TestPhysicsInformedTheta:
         room = make_single_room(thermal_mass=true_mass, r_external=true_r)
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         std = _exciting_std_history(est, n_steps=80)
         theta_prior = _single_room_theta(est, layout)
         lb = np.full(layout.size, -20.0)
@@ -315,7 +309,7 @@ class TestInitialStateAndCovariance:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta = _single_room_theta(est, layout)
         system = _build_parametric_system(est, layout, theta)
         assert system is not None
@@ -342,7 +336,7 @@ class TestDfdthetaStep:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta = _single_room_theta(est, layout)
         model = _build_parametric_system(est, layout, theta)
         assert model is not None
@@ -369,7 +363,7 @@ class TestDFdthetaConst:
     def test_log_mass_block_negates_f_jacobian_rows(self):
         room = make_single_room()
         est = make_kalman_ml_estimator([room], [], dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta = _single_room_theta(est, layout)
         model = _build_parametric_system(est, layout, theta)
         assert model is not None
@@ -390,7 +384,7 @@ class TestSimulationMseAndGrad:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         history = generate_history([room], sources, n_steps=30)
         std = _to_std_history(est, history)
         theta = _single_room_theta(est, layout)
@@ -406,7 +400,7 @@ class TestSimulationMseAndGrad:
     def test_short_history_returns_sentinel(self):
         room = make_single_room()
         est = make_kalman_ml_estimator([room], [], dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         theta = _single_room_theta(est, layout)
         std = [{"ym": np.array([20.0]), "u": np.array([]), "d": np.array([5.0, 0.0, 0.0]),
                 "t": 0.0}]
@@ -422,7 +416,7 @@ class TestSimulationMseAndGrad:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         history = generate_history([room], sources, n_steps=40, seed=5)
         std = _to_std_history(est, history)
         theta = _single_room_theta(est, layout)
@@ -442,7 +436,7 @@ class TestCdPedNegLlAndGrad:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         history = generate_history([room], sources, n_steps=25)
         std = _to_std_history(est, history)
         theta = _single_room_theta(est, layout)
@@ -462,7 +456,7 @@ class TestCdPedNegLlAndGrad:
         room = make_single_room()
         sources = make_electric_heaters([room])
         est = make_kalman_ml_estimator([room], sources, dt=60.0)
-        layout = _ThetaLayout(n_rooms=1, identifiable_sources=[], identifiable_pairs=[])
+        layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
         history = generate_history([room], sources, n_steps=25, seed=3)
         std = _to_std_history(est, history)
         theta = _single_room_theta(est, layout)

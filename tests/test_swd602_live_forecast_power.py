@@ -277,9 +277,9 @@ def _assert_scaled_tick(runtime: HeatingRuntime, row: dict, *, full_command: boo
     assert room["q_model_W"] == pytest.approx(model, rel=0.05)
     assert room["q_model_display_W"] == pytest.approx(display, rel=0.05)
     if applied > 0.2:
-        # Model and display are the metered curve. The old 0.15 scale is gone.
-        assert 1000.0 < room["q_model_W"] < 4500.0
-        assert room["q_model_W"] == pytest.approx(display, rel=0.02)
+        assert display > 1000
+        # A heat pump is never scaled: plant heat is the displayed heat.
+        assert room["q_model_W"] == pytest.approx(display, rel=0.05)
 
 
 def _tomorrow_step(series: list[float]) -> float:
@@ -304,8 +304,10 @@ def test_live_shapes_survive_a_room_temperature_update(tmp_path: Path) -> None:
         assert price_attrs["forecast"][0]["start"].startswith("2026-11-16T00:00:00")
         assert "raw_tomorrow" not in price_attrs
         assert runtime.control_engine.heat_sources[0].name == "Living Room Heater"
-        assert runtime.control_engine.heat_sources[0].power_scale == pytest.approx(1.0)
-        assert runtime.control_engine.heat_sources[0].metered_curve is not None
+        # Stored heater scales are dropped on load.
+        assert not hasattr(runtime.control_engine.heat_sources[0], "configured_power_scale")
+        assert "power_scale" not in runtime.options["heat_sources"][0]
+        assert runtime.options["estimated_params"]["active"]["sources"]["Heat pump"] == {}
 
         asyncio.run(_tick(runtime))
     finally:
@@ -351,7 +353,7 @@ def test_live_shapes_survive_a_room_temperature_update(tmp_path: Path) -> None:
             if entry.get("heating_power") is not None
         ]
         assert powers
-        assert max(powers) == pytest.approx(display, rel=0.25)
+        assert max(powers) == pytest.approx(display, rel=0.08)  # one scale
         rows = _tick_rows(runtime)
         assert len(rows) == 1
         _assert_scaled_tick(runtime, rows[0], full_command=True)

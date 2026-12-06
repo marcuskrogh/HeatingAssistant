@@ -33,8 +33,6 @@ from heatingassistant.engine.heat_sources import ElectricHeater
 from heatingassistant.engine.parameter_estimator import (
     KalmanMLEstimator,
     _ThetaLayout,
-    _LOG_ALPHA_LO,
-    _LOG_ALPHA_HI,
 )
 
 
@@ -95,21 +93,6 @@ def test_r_external_recovered_within_factor_two():
     )
 
 
-@pytest.mark.slow
-def test_heater_scale_stays_physical():
-    """The identified heater scale must never collapse onto a bound."""
-    warnings.filterwarnings("ignore")
-    lo = math.exp(_LOG_ALPHA_LO)
-    hi = math.exp(_LOG_ALPHA_HI)
-    for true_scale in (0.6, 0.8, 1.2):
-        hist = _identifiable_history(3e6, 0.03, true_scale, seed=1)
-        res = _estimate(hist)
-        s_hat = res["estimated_heater_scales"]["ha"]
-        assert lo + 1e-3 < s_hat < hi - 1e-3, (
-            f"heater scale {s_hat} slammed to a bound for truth {true_scale}"
-        )
-
-
 def test_objective_finite_at_extreme_theta():
     """Backward Euler keeps the objective finite where explicit Euler overflowed.
 
@@ -122,14 +105,12 @@ def test_objective_finite_at_extreme_theta():
     sources = [ElectricHeater(name="ha", room="a", max_power=2000.0)]
     est = KalmanMLEstimator(est_rooms, sources, dt=900.0)
     std = est._convert_history_std(hist, use_ym=True)
-    layout = _ThetaLayout(n_rooms=1, identifiable_sources=[0],
-                          identifiable_pairs=[])
+    layout = _ThetaLayout(n_rooms=1, identifiable_pairs=[])
     # Extreme but in-bounds θ: very small mass (fast air node), large R.
     theta = np.concatenate([
         np.array([math.log(2e4)]),   # log_mass — tiny
         np.array([math.log(5.0)]),   # log_r — large
         np.array([0.0]),             # q_int
-        np.array([0.0]),             # log_alpha
     ])
     val, grad = est._simulation_mse_and_grad(
         theta, layout, std, nominal_dt=900.0,

@@ -219,7 +219,7 @@ function heatPumpTooltipLines(trace) {
  * Build time-series points for the dynamic capacity corridor.
  *
  * Returns two arrays of {x, y} points:
- *   heating — per-step COP-limited rated heating capacity (no power_scale)
+ *   heating — per-step heating capacity at that step's outdoor temperature
  *   cooling — per-step rated cooling capacity, negated to a negative y value
  *
  * With a heat-pump trace the per-step values are the published max heating and

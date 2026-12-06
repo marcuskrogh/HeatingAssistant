@@ -45,7 +45,7 @@ const PANEL_VERSION = (() => {
   } catch (e) {
     /* unexpected — fall through to hardcoded fallback */
   }
-  return '175';
+  return '178';
 })();
 
 // If a boot stalls (a hung dynamic import or WebSocket call leaves the panel on

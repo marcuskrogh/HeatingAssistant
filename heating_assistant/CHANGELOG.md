@@ -4,10 +4,36 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.6
+
+- On the Parameter estimation page, loading a stored dataset and then running Open loop, Open loop simulation, or EKF reconstruction uses that dataset. The plots already followed the loaded set; the run had kept the live window.
+
+# 2026.12.5
+
+- Heaters have no scaling term any more (`power_scale` is removed for every heat source). A stored value is dropped on load. Parameter estimation no longer fits a heater scale; a mismatch is carried by the room parameters.
+- The Living Room heat pump is re-fitted to the electricity meter (8 Nov to 1 Dec): 2340 W heat cap, COP 5.86 at 7 °C, minimum load 0.72, draw rising 8.1 % per degree colder. The room is re-balanced to match: 146.45 W/K loss, 82.7 W internal gain, solar scale 2.207, capacity 200 MJ/K. The pump mode is not changed.
+- Erik's Room drops its 0.806 panel scale. The room carries it instead: capacity 1.450 MJ/K, 8.88 W/K to outdoors and 150.3 W/K to the Living Room, with the same fit error. The Office was already unscaled and is unchanged.
+- One Revert entry in the parameter history holds the previous Living Room, pump and Erik's Room values.
+- The planner's energy cost uses the heat pump's draw at the forecast outdoor temperature. The heat-pump editor shows the draw coefficient.
+- The forecast reports per-step heat capacity, electrical power and COP for the heat pump.
+
+# 2026.12.4
+
+- The Living Room one-node migration now recognises the stock Large-room configuration (capacity 9 MJ/K, resistance 0.05 K/W) and runs while the heat pump is in heat-and-cool, without changing that mode. The minimum load and the outdoor-temperature coefficient of performance apply whenever the pump is heating. The previous values go to the parameter history so the change can be reverted (PR #747).
+- Health: `/api/health` no longer keeps a stale Supervisor MQTT discovery error after the broker is connected (PR #747).
+
+# 2026.12.3
+
+- Health: a Supervisor MQTT discovery error that happened at start-up is no longer kept as a warning after the broker has connected (PR #744).
+- Heat pumps in heat mode can have a minimum load (`min_load_fraction`). The Living Room is moved once onto the fitted one-node model (capacity 200 MJ/K, loss 42.11 W/K, heat fraction 0.6851, solar scale 2.207, internal gain −944.4 W, minimum load 0.5). The previous values go to the parameter history so the change can be reverted (PR #745).
+
+# 2026.12.2
+
+- The Office and Erik's Room get the one-node models fitted in Mirra, in place of the old placeholder (capacity 2.5 MJ/K, resistance 0.05 K/W). The Office is 8.0 MJ/K and 32.5 W/K with 511 W of unexplained heat; Erik's Room is 1.169 MJ/K, 7.15 W/K to outdoors and 121.1 W/K to the Living Room, with a 1300 W panel at scale 0.806. Erik's room also gets its own controller penalties (input rate of movement 200, comfort-band 250 and 100, setpoint 0). A room already changed or identified is left alone; the previous values go to the parameter history (PR #742).
+
 # 2026.12.1
 
-- The living-room heat pump uses a meter fit of heating power, electrical power, and COP against the command and outdoor temperature. The old 1550 W internal gain and power_scale 0.15 are removed on upgrade so that heat is not counted twice (SWD-676).
-- Forecast steps include delivered heat, the outdoor-dependent heating and cooling limits, electrical power, and COP. `heating_power` and `heating_capacity` stay; `heating_capacity` follows the heating limit at that step.
+- Each room can set its own input rate of movement penalty, comfort-band violation penalty and its linear term, and setpoint deviation penalty. The input rate of movement penalty is the old smoothing weight (the Tuning label was "Output smoothing"); a stored smoothing_weight is copied to the new name automatically. A room with no value keeps the house value, so behaviour is unchanged until a room value is set (PR #740).
 
 # 2026.12.0
 

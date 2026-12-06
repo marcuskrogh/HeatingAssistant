@@ -20,10 +20,6 @@ export async function revertParameters(hass, historyIndex) {
   return ha(hass, 'revert_parameters', { history_index: historyIndex });
 }
 
-export async function applyHeaterScales(hass, scales) {
-  return ha(hass, 'apply_heater_scales', { scales });
-}
-
 export async function resetEstimatedParameters(hass) {
   return ha(hass, 'reset_estimated_parameters', {});
 }

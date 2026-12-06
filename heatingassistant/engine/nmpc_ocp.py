@@ -27,6 +27,27 @@ NMPC_FTOL = 1e-6
 NMPC_IDLE_U_ABS = 1e-6
 
 
+def _as_weight_vector(value: Any, length: int, name: str) -> np.ndarray:
+    """Broadcast a scalar penalty, or take one penalty per element.
+
+    A single number is the old house-wide penalty: every element gets it, so
+    the cost matches the previous scalar formulation.
+    """
+
+    arr = np.asarray(value, dtype=float)
+    if arr.ndim == 0 or arr.size == 1:
+        vector = np.full(int(length), float(arr.reshape(-1)[0]), dtype=float)
+    else:
+        vector = arr.reshape(-1)
+        if vector.size != int(length):
+            raise ValueError(
+                f"{name} length {vector.size} != {length}"
+            )
+    if np.any(vector < 0.0):
+        raise ValueError(f"{name} must be >= 0")
+    return vector
+
+
 def shift_slow_plan(u_star: np.ndarray) -> np.ndarray:
     """Recede a slow ``U*`` by one interval for the next NLP warm-start.
 
@@ -42,27 +63,48 @@ def shift_slow_plan(u_star: np.ndarray) -> np.ndarray:
     return np.vstack([U[1:], U[-1:]])
 
 
-def electrical_w(sources: Sequence[HeatSource], u: np.ndarray) -> float:
-    """Electrical draw [W] for a control vector."""
+def _heat_draw_factor(src: HeatSource, outdoor_temp: Optional[float]) -> float:
+    """Outdoor-temperature factor on a source's heating draw (1 when it has none)."""
+
+    if outdoor_temp is None:
+        return 1.0
+    factor = getattr(src, "elec_temp_factor", None)
+    if not callable(factor):
+        return 1.0
+    value = float(factor(float(outdoor_temp)))
+    return value if np.isfinite(value) else 1.0
+
+
+def electrical_w(
+    sources: Sequence[HeatSource], u: np.ndarray, outdoor_temp: Optional[float] = None
+) -> float:
+    """Electrical draw [W] for a control vector.
+
+    The heating draw follows the outdoor temperature (``elec_temp_factor``)
+    when the source has one and ``outdoor_temp`` is given.
+    """
 
     power = 0.0
     for j, src in enumerate(sources):
         uj = float(u[j])
         if uj >= 0.0:
-            power += float(src.elec_per_unit_heat) * uj
+            f = _heat_draw_factor(src, outdoor_temp)
+            power += f * (float(src.elec_offset_heat) + float(src.elec_per_unit_heat) * uj)
         else:
             power += float(src.elec_per_unit_cool) * (-uj)
     return power
 
 
-def electrical_dPdu(sources: Sequence[HeatSource], u: np.ndarray) -> np.ndarray:
+def electrical_dPdu(
+    sources: Sequence[HeatSource], u: np.ndarray, outdoor_temp: Optional[float] = None
+) -> np.ndarray:
     """``dP_elec / du`` [W per unit] for the electrical-draw map."""
 
     grad = np.zeros(len(sources), dtype=float)
     for j, src in enumerate(sources):
         uj = float(u[j])
         if uj > 0.0:
-            grad[j] = float(src.elec_per_unit_heat)
+            grad[j] = _heat_draw_factor(src, outdoor_temp) * float(src.elec_per_unit_heat)
         elif uj < 0.0:
             grad[j] = -float(src.elec_per_unit_cool)
     return grad
@@ -187,8 +229,8 @@ class MeanOcp:
         *,
         t_min: np.ndarray,
         t_max: np.ndarray,
-        rho: float,
-        s_rom: float,
+        rho: Any,
+        s_rom: Any,
         energy_price_weight: float,
         price_slow: Optional[np.ndarray] = None,
         u_min: Optional[np.ndarray] = None,
@@ -206,8 +248,10 @@ class MeanOcp:
         self.x0 = np.asarray(x0, dtype=float).copy()
         self.u_prev = np.asarray(u_prev, dtype=float).reshape(self.nu).copy()
         self.p = np.array([], dtype=float)
-        self.rho = float(rho)
-        self.s_rom = float(s_rom)
+        self.rho = _as_weight_vector(rho, self.n_rooms, "comfort-band violation penalty")
+        self.s_rom = _as_weight_vector(
+            s_rom, self.nu, "input rate of movement penalty"
+        )
         self.energy_price_weight = float(energy_price_weight)
         self.dt_h_slow = float(timing.period_s) / 3600.0
         self.n_int = int(
@@ -238,6 +282,16 @@ class MeanOcp:
             last = d_list[-1]
             d_list.extend([last.copy() for _ in range(n_fast - len(d_list))])
         self._d_fast = d_list[:n_fast]
+        # Mean outdoor temperature per slow interval, for the heating draw.
+        self._t_out_slow = np.array(
+            [
+                float(np.mean([float(d[0]) for d in self._d_fast[n * self.m : (n + 1) * self.m]]))
+                if self._d_fast[n * self.m : (n + 1) * self.m]
+                else float(self._d_fast[-1][0])
+                for n in range(self.n)
+            ],
+            dtype=float,
+        )
 
         if price_slow is None:
             self._price_slow = np.zeros(self.n, dtype=float)
@@ -274,6 +328,11 @@ class MeanOcp:
         self._forward_key: bytes | None = None
         self._forward_states: list[np.ndarray] | None = None
         self._forward_cost: float = float("nan")
+
+    def _outdoor_slow(self, n: int) -> Optional[float]:
+        """Mean outdoor temperature over slow interval ``n`` (None if unknown)."""
+        value = float(self._t_out_slow[n]) if 0 <= n < len(self._t_out_slow) else float("nan")
+        return value if np.isfinite(value) else None
 
     def _refresh_M(self, x: np.ndarray, u: np.ndarray, d: np.ndarray) -> None:
         a0 = self.sde.dfdx(x, u, d, self.p, 0.0)
@@ -334,7 +393,7 @@ class MeanOcp:
                 lo = self.t_min[k]
                 hi = self.t_max[k]
                 viol = np.maximum(0.0, lo - ta) + np.maximum(0.0, ta - hi)
-                cost += self.rho * float(np.dot(viol, viol))
+                cost += float(np.dot(self.rho * viol, viol))
                 if with_jac:
                     self._refresh_M(x, u_n, d_k)
                     b_u = self.sde.dfdu(x, u_n, d_k, self.p, 0.0)
@@ -346,17 +405,17 @@ class MeanOcp:
                     for i in range(self.n_rooms):
                         if ta[i] < lo[i]:
                             viol_i = lo[i] - ta[i]
-                            g += self.rho * 2.0 * viol_i * (-1.0) * sta[i]
+                            g += self.rho[i] * 2.0 * viol_i * (-1.0) * sta[i]
                         elif ta[i] > hi[i]:
                             viol_i = ta[i] - hi[i]
-                            g += self.rho * 2.0 * viol_i * (1.0) * sta[i]
+                            g += self.rho[i] * 2.0 * viol_i * (1.0) * sta[i]
             du = u_n - u_prev
-            cost += self.s_rom * float(np.dot(du, du))
+            cost += float(np.dot(self.s_rom * du, du))
             if self.energy_price_weight > 0.0:
                 cost += (
                     self.energy_price_weight
                     * self._price_slow[n]
-                    * electrical_w(self.sources, u_n)
+                    * electrical_w(self.sources, u_n, self._outdoor_slow(n))
                     * 1e-3
                     * self.dt_h_slow
                 )
@@ -370,7 +429,7 @@ class MeanOcp:
                         * self._price_slow[n]
                         * 1e-3
                         * self.dt_h_slow
-                        * electrical_dPdu(self.sources, u_n)
+                        * electrical_dPdu(self.sources, u_n, self._outdoor_slow(n))
                     )
             u_prev = u_n
         self._record_best(U, cost)

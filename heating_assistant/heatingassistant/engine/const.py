@@ -134,6 +134,8 @@ CONF_SOURCE_TURN_OFF_DEADBAND = "turn_off_deadband"  # deprecated – ignored, k
 CONF_SOURCE_COOLING_COP = "cooling_cop"  # cooling COP (EER) for heat pumps in cooling mode
 CONF_SOURCE_COOLING_EFFICIENCY = "cooling_efficiency"  # fraction of max cooling capacity (0–1) used in dry/cool mode
 CONF_SOURCE_HEATING_EFFICIENCY = "heating_efficiency"  # fraction of max heating capacity (0–1) used in heat mode
+CONF_SOURCE_ELEC_TEMP_COEFF = "elec_temp_coeff"  # heat pump: electrical draw change per K below cop_temp_ref, 1/K (0 = flat)
+CONF_SOURCE_MIN_LOAD_FRACTION = "min_load_fraction"  # heat pump in heat mode: share of full-load heat (and electric power) at command 0, 0–0.95
 CONF_SOURCE_EMITTER_TIME_CONSTANT = "emitter_time_constant"  # s, first-order lag between commanded fraction and delivered power (Phase 1 B2)
 CONF_SOURCE_DELTA_SAT = "delta_sat"          # °C saturation offset for sigmoid setpoint mapping (GSHP / HP)
 CONF_SOURCE_MIN_POWER_FRACTION = "min_power_fraction"  # minimum modulation fraction for pellet stoves (below → off)
@@ -470,11 +472,12 @@ CONF_WEATHER_ENTITY = "weather_entity"             # HA weather entity_id for fo
 # clear-sky irradiance; the analytical clear-sky model remains the automatic
 # fallback.  This is the sun's radiation, NOT solar-panel / PV production.
 CONF_SOLAR_RADIATION_ENTITY = "solar_radiation_entity"  # HA sensor entity_id, W/m² GHI
-CONF_TRACKING_WEIGHT = "tracking_weight"          # scalar weight on ‖z − z_ref‖² (setpoint tracking cost Q diagonal)
-CONF_ENERGY_WEIGHT = "energy_weight"              # scalar weight on ‖u‖² (input regularisation cost R diagonal)
-CONF_SMOOTHING_WEIGHT = "smoothing_weight"        # scalar weight on ‖Δu‖² (input rate-of-movement cost S diagonal)
-CONF_SOFT_CONSTRAINT_WEIGHT = "soft_constraint_weight"          # quadratic penalty ρ on soft output bound violations (ρ·ε²)
-CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT = "soft_constraint_linear_weight"  # linear penalty ρ_lin on soft output bound violations (ρ_lin·ε)
+CONF_TRACKING_WEIGHT = "tracking_weight"          # weight on ‖z − z_ref‖² (setpoint deviation cost; diagonal of Q, per room)
+CONF_ENERGY_WEIGHT = "energy_weight"              # house-wide weight on ‖u‖² (input regularisation cost R diagonal)
+CONF_INPUT_RATE_OF_MOVEMENT_PENALTY = "input_rate_of_movement_penalty"  # weight on ‖Δu‖² (input rate-of-movement cost; diagonal of S, per room)
+CONF_SMOOTHING_WEIGHT = "smoothing_weight"        # legacy stored key; migrated to CONF_INPUT_RATE_OF_MOVEMENT_PENALTY
+CONF_SOFT_CONSTRAINT_WEIGHT = "soft_constraint_weight"          # quadratic penalty ρ on soft output bound violations (ρ·ε²; per room)
+CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT = "soft_constraint_linear_weight"  # linear penalty ρ_lin on soft output bound violations (ρ_lin·ε; per room)
 CONF_TERMINAL_WEIGHT = "terminal_weight"          # scalar multiplier on Q for terminal cost P = terminal_weight × Q
 CONF_MPC_SOLVER = "mpc_solver"                    # kept for backwards compat; QP backend always used
 CONF_MPC_ANALYTIC_DERIVATIVES = "mpc_analytic_derivatives"  # kept for backwards compat; always True
@@ -543,8 +546,9 @@ DEFAULT_COOLING_COP = 2.5              # rated cooling COP (EER) for heat pumps
 DEFAULT_COOLING_EFFICIENCY = 1.0       # fraction of max cooling capacity used (0–1)
 DEFAULT_HEATING_EFFICIENCY = 1.0       # fraction of max heating capacity used (0–1)
 DEFAULT_COMFORT_OFFSET = 2.0           # °C symmetric comfort region offset from setpoint (per-room)
-DEFAULT_ENERGY_WEIGHT = 0.01           # weight on ‖u‖² (input regularisation)
-DEFAULT_SMOOTHING_WEIGHT = 0.1         # weight on ‖Δu‖² (input rate-of-movement damping)
+DEFAULT_ENERGY_WEIGHT = 0.01           # weight on ‖u‖² (input regularisation; house-wide)
+DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY = 0.1  # weight on ‖Δu‖² (input rate-of-movement penalty)
+DEFAULT_SMOOTHING_WEIGHT = DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY  # legacy alias
 DEFAULT_SOFT_CONSTRAINT_WEIGHT = 1000.0       # quadratic soft output-bound violation penalty ρ (ρ·ε²)
 DEFAULT_SOFT_CONSTRAINT_LINEAR_WEIGHT = 0.0   # linear soft output-bound violation penalty ρ_lin (ρ_lin·ε); 0 = disabled
 DEFAULT_TERMINAL_WEIGHT = 100.0        # terminal cost multiplier P = terminal_weight × Q
