@@ -152,7 +152,7 @@ export function buildTemperatureChart(
  * Build time-series points for the dynamic capacity corridor.
  *
  * Returns two arrays of {x, y} points:
- *   heating — per-step COP-limited rated heating capacity (no power_scale)
+ *   heating — per-step heating capacity at that step's outdoor temperature
  *   cooling — per-step rated cooling capacity, negated to a negative y value
  *
  * The historical window (from `windowStart` to the first forecast entry) is held

@@ -112,7 +112,6 @@ export class HaConnection {
       if (opts.windowStart != null) msg.window_start = opts.windowStart;
       if (opts.windowEnd != null) msg.window_end = opts.windowEnd;
       if (opts.horizonHours != null) msg.horizon_hours = opts.horizonHours;
-      if (opts.heaterScales) msg.heater_scales = opts.heaterScales;
       const result = await this._hass.callWS(msg);
       return result || null;
     } catch (e) {

@@ -51,11 +51,10 @@ class ElectricStorageHeater(HeatSource):
         storage_capacity_kwh: float = 8.0,
         passive_discharge_rate: float = 1.0 / (8 * 3600),
         heater_entity: Optional[str] = None,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
     ) -> None:
         super().__init__(
-            name, room, max_power, heater_entity, power_scale,
+            name, room, max_power, heater_entity,
             emitter_time_constant=emitter_time_constant,
         )
         if charge_power < 0.0:
@@ -71,11 +70,11 @@ class ElectricStorageHeater(HeatSource):
         self.charge_power = charge_power
         self.storage_capacity_kwh = storage_capacity_kwh
         self.passive_discharge_rate = passive_discharge_rate
-        self._gain: float = max_power * self._power_scale
+        self._gain: float = max_power
 
-    def _recompute_power_scaled_gains(self) -> None:
-        """Re-derive the cached boost gain after a ``power_scale`` change."""
-        self._gain = self.max_power * self._power_scale
+    def _recompute_gains(self) -> None:
+        """Re-derive the cached boost gain."""
+        self._gain = self.max_power
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
         """
@@ -121,7 +120,7 @@ class ElectricStorageHeater(HeatSource):
         Upper bound on total deliverable heat [W]: boost + full passive discharge.
         """
         passive_max = self.passive_thermal_output(self.storage_capacity_kwh)
-        return self.max_power * self._power_scale + max(passive_max, 0.0)
+        return self.max_power + max(passive_max, 0.0)
 
     @property
     def elec_per_unit_heat(self) -> float:

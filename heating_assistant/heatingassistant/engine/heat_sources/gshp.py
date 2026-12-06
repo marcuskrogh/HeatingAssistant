@@ -17,7 +17,7 @@ class GroundSourceHeatPump(HeatSource):
     ground-loop supply temperature.  At any outdoor condition the delivered
     thermal power is therefore flat:
 
-        Q = max_power × heating_efficiency × power_scale × u
+        Q = max_power × heating_efficiency × u
 
     The ``cop_rated`` parameter is used only for the ``elec_per_unit_heat``
     calculation (electrical draw = thermal / cop_rated) and is not applied as
@@ -46,11 +46,10 @@ class GroundSourceHeatPump(HeatSource):
         cooling_cop: float = 2.5,
         cooling_efficiency: float = 1.0,
         heating_efficiency: float = 1.0,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
     ) -> None:
         super().__init__(
-            name, room, max_power, heater_entity, power_scale,
+            name, room, max_power, heater_entity,
             emitter_time_constant=emitter_time_constant,
         )
         self.cop_rated = cop_rated
@@ -63,16 +62,16 @@ class GroundSourceHeatPump(HeatSource):
         self.heating_efficiency = heating_efficiency
         # Precomputed rated electrical input (used in elec_per_unit_* properties).
         self._electric_max: float = max_power / cop_rated if cop_rated > 0 else 0.0
-        self._recompute_power_scaled_gains()
+        self._recompute_gains()
 
-    def _recompute_power_scaled_gains(self) -> None:
-        """Re-derive cached thermal-output constants after a scale change."""
+    def _recompute_gains(self) -> None:
+        """Re-derive cached thermal-output constants."""
         self._q_heat_max: float = (
-            self.max_power * self.heating_efficiency * self._power_scale
+            self.max_power * self.heating_efficiency
         )
         self._q_cool_const: float = (
             self._electric_max * self.cooling_cop
-            * self.cooling_efficiency * self._power_scale
+            * self.cooling_efficiency
         )
 
     @property
@@ -84,14 +83,14 @@ class GroundSourceHeatPump(HeatSource):
     def elec_per_unit_heat(self) -> float:
         """Electrical draw [W] at full heating load (thermal / cop_rated)."""
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.heating_efficiency * self.power_scale
+        return electric_max * self.heating_efficiency
 
     @property
     def elec_per_unit_cool(self) -> float:
         if not self.can_cool:
             return 0.0
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.cooling_efficiency * self.power_scale
+        return electric_max * self.cooling_efficiency
 
     @property
     def u_min(self) -> float:
@@ -107,7 +106,7 @@ class GroundSourceHeatPump(HeatSource):
 
     @property
     def rated_cooling_power(self) -> float:
-        """Rated cooling capacity [W], without ``power_scale``."""
+        """Rated cooling capacity [W]."""
         if not self.can_cool or self.cop_rated <= 0:
             return 0.0
         return self._electric_max * self.cooling_cop * self.cooling_efficiency
@@ -116,7 +115,7 @@ class GroundSourceHeatPump(HeatSource):
         self, u: float, outdoor_temp: float = 0.0, k_base: float = 5.0,
     ) -> float:
         """Piecewise-linear model power [W]: +Q_heat·u or −Q_cool·|u|."""
-        q_heat = self.max_power * self.heating_efficiency * self._power_scale
+        q_heat = self.max_power * self.heating_efficiency
         q_cool = self._q_cool_const
         if not self.can_cool or q_heat <= 0.0 or q_cool <= 0.0:
             raw = q_heat * max(0.0, u)
@@ -128,7 +127,7 @@ class GroundSourceHeatPump(HeatSource):
     def display_smooth_thermal_power(
         self, u: float, outdoor_temp: float = 0.0, k_base: float = 5.0,
     ) -> float:
-        """Configured thermal output [W] at *u* (ignores ``power_scale``)."""
+        """Configured thermal output [W] at *u*."""
         q_heat = self.rated_heating_capacity(outdoor_temp)
         q_cool = self.rated_cooling_power
         if q_heat <= 0.0 or q_cool <= 0.0:

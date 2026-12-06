@@ -290,14 +290,14 @@ def test_one_sample_writes_one_tick_row_with_estimator_values(tmp_path: Path) ->
     assert room["y_fused"] == pytest.approx(16.0)
 
 
-def test_planned_power_uses_scaled_heat_pump_model() -> None:
+def test_planned_power_uses_the_unscaled_heat_pump_model() -> None:
+    """A heat pump is never scaled: plan, display and published power agree."""
     room = Room("Living Room", 5.0e6, 0.05, temperature=20.0, setpoint=21.0)
     pump = HeatPump(
         "hp",
         "Living Room",
         max_power=4000.0,
         hvac_mode="heat",
-        power_scale=0.15,
     )
     ctrl = HeatingMPCController(
         HouseModel([room]),
@@ -312,7 +312,7 @@ def test_planned_power_uses_scaled_heat_pump_model() -> None:
     unscaled = ctrl._system.display_heating_powers([1.0], outdoor)["Living Room"]
     scaled = ctrl._system.heating_powers([1.0], outdoor)["Living Room"]
     assert unscaled > 1000.0
-    assert scaled == pytest.approx(unscaled * 0.15, rel=0.05)
+    assert scaled == pytest.approx(unscaled, rel=1e-6)
     ctrl._outdoor_forecast = [outdoor] * ctrl.horizon
     ctrl.set_accepted_path(
         np.ones((ctrl.timing.n_slow, 1)),
@@ -321,4 +321,4 @@ def test_planned_power_uses_scaled_heat_pump_model() -> None:
     assert ctrl.rebuild_forecast_from_plan() is True
     published = float(ctrl.heating_schedule[0]["Living Room"])
     assert published == pytest.approx(scaled, rel=1e-6)
-    assert published < unscaled * 0.5
+    assert published == pytest.approx(unscaled, rel=1e-6)

@@ -119,12 +119,12 @@ def test_sysid_detail_markup_keeps_query_ids() -> None:
         "btn-apply-params",
         "fit-comparison-kpis",
         "param-history-list",
-        "heater-scales-list",
         "window-mode-custom",
         "param-window-start",
         'data-chart="temp"',
     ):
         assert needle in markup, needle
+    assert "heater-scales-list" not in markup
 
 
 def test_schedules_detail_markup_keeps_editor_hooks() -> None:

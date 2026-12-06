@@ -11,7 +11,7 @@ class GasHeater(HeatSource):
     Gas-fired heater — furnace, gas wall heater, or gas boiler with direct
     modulating control (e.g. a 0–10 V or OpenTherm interface).
 
-    Physics: linear, Q = max_power × efficiency × power_scale × u, where
+    Physics: linear, Q = max_power × efficiency × u, where
     ``efficiency`` is the combustion efficiency (AFUE-like fraction of the
     gas lower heating value delivered as room heat).  Condensing units reach
     ≈ 0.95; older conventional units ≈ 0.80–0.85.
@@ -29,23 +29,22 @@ class GasHeater(HeatSource):
         efficiency: float = 0.90,
         max_temp_offset: float = 5.0,
         heater_entity: Optional[str] = None,
-        power_scale: float = 1.0,
         emitter_time_constant: float = 0.0,
     ) -> None:
-        super().__init__(name, room, max_power, heater_entity, power_scale, emitter_time_constant)
+        super().__init__(name, room, max_power, heater_entity, emitter_time_constant)
         if not 0.0 < efficiency <= 1.0:
             raise ValueError(f"efficiency must be in (0, 1]; got {efficiency}")
         if max_temp_offset < 0.0:
             raise ValueError(f"max_temp_offset must be >= 0; got {max_temp_offset}")
         self.efficiency = efficiency
         self.max_temp_offset = max_temp_offset
-        self._gain: float = max_power * efficiency * self._power_scale
+        self._gain: float = max_power * efficiency
 
-    def _recompute_power_scaled_gains(self) -> None:
-        self._gain = self.max_power * self.efficiency * self._power_scale
+    def _recompute_gains(self) -> None:
+        self._gain = self.max_power * self.efficiency
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
-        """Thermal power = gas input × combustion efficiency × power_scale."""
+        """Thermal power = gas input × combustion efficiency."""
         return self._gain * setpoint_fraction
 
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:
