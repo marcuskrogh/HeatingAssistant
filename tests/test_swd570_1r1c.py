@@ -66,11 +66,11 @@ def test_cd_kalman_hm_observes_only_air() -> None:
 
 
 def test_pe_theta_has_no_wall_or_split_blocks() -> None:
-    layout = _ThetaLayout(n_rooms=2, identifiable_sources=[], identifiable_pairs=[])
+    layout = _ThetaLayout(n_rooms=2, identifiable_pairs=[])
     assert layout.idx_t_wall_init[0] == layout.idx_t_wall_init[1]
     assert layout.idx_c_air[0] == layout.idx_c_air[1]
     assert layout.idx_r_aw[0] == layout.idx_r_aw[1]
-    _log_m, _log_r, _q, t_wall, _a, _rij, _s, c_air, r_aw = layout.unpack(
+    _log_m, _log_r, _q, t_wall, _rij, _s, c_air, r_aw = layout.unpack(
         np.zeros(layout.size)
     )
     assert t_wall.size == 0

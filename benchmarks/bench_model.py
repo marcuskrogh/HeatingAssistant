@@ -113,7 +113,7 @@ def _build_2room():
                       50.0, 30.0, 0.0])
     sde = HouseThermalSDE(model, [hp, eh], dt=300,
                           sigma_w=0.1, sigma_v=0.5, sigma_b=0.002,
-                          augment_offsets=True, identifiable_sources=[0], theta=theta)
+                          augment_offsets=True, theta=theta)
     x = np.array([20.0, 19.0, 0.5, 0.1, 0.05])
     u = np.array([0.6, 0.4])
     d = np.array([-2.0, 300.0, 100.0])
@@ -149,7 +149,7 @@ def _build_5room():
     ])
     sde = HouseThermalSDE(model, sources, dt=300,
                           sigma_w=0.1, sigma_v=0.5, sigma_b=0.002,
-                          augment_offsets=True, identifiable_sources=[0], theta=theta)
+                          augment_offsets=True, theta=theta)
     hp = sources[0]
     x = np.concatenate([[20., 20., 19., 18.5, 18.], [0.5], [0.1]*5])
     u = np.array([0.6, 0.4, 0.5, 0.3, 0.2])

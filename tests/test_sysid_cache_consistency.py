@@ -37,7 +37,7 @@ def _ml_identified_cache():
             "r_external": 0.06,
             "internal_gain": 180.0,
             "t_wall_initial": 19.8,
-            "heater_scales": {"lr_radiator": 0.92},
+            "solar_scale": 0.92,
             "horizon_steps": 96,
         },
     }
@@ -64,7 +64,7 @@ def test_ekf_simulation_merge_preserves_ml_identified_fields():
     room = cache["Living Room"]
     assert room["internal_gain"] == 180.0
     assert room["t_wall_initial"] == 19.8
-    assert room["heater_scales"] == {"lr_radiator": 0.92}
+    assert room["solar_scale"] == 0.92
     assert room["thermal_mass"] == 5.5e6
     assert room["r_external"] == 0.06
     assert room["simulation"] == [{"predicted": 20.1, "measured": 20.0}]
@@ -83,7 +83,7 @@ def test_bulk_update_would_erase_ml_identified_fields():
     room = cache["Living Room"]
     assert "internal_gain" not in room
     assert "t_wall_initial" not in room
-    assert "heater_scales" not in room
+    assert "solar_scale" not in room
     assert room["rmse"] == 0.15
 
 
@@ -177,7 +177,6 @@ def test_open_loop_multi_horizon_passes_t_wall_initial():
 def _sde_synthetic_history(
     true_mass,
     true_r,
-    true_scale,
     *,
     n=128,
     dt=900.0,
@@ -188,7 +187,7 @@ def _sde_synthetic_history(
 ):
     """History integrated with the same SDE/open-loop integrator (not HouseModel.step).
 
-    Diurnal outdoor swing plus on/off heating makes C / R_ext / α jointly
+    Diurnal outdoor swing plus on/off heating makes C / R_ext jointly
     identifiable.  Noise-free by default so a correct model + t_wall seed
     reproduces the data to numerical precision.
     """
@@ -200,7 +199,7 @@ def _sde_synthetic_history(
     if t_wall0 != t_air0:
         room.wall_temperature = t_wall0
     model = HouseModel([room])
-    heater = ElectricHeater("ha", "a", 2000.0, power_scale=true_scale)
+    heater = ElectricHeater("ha", "a", 2000.0)
     system = HouseThermalSDE(model, [heater], dt, augment_offsets=False)
     n_rooms = 1
 
@@ -260,7 +259,7 @@ def _room_params_from_estimate(result):
     return room_params
 
 
-def _open_loop_rmse(history, room_params, heater_scales, t_wall_initial, dt=900.0):
+def _open_loop_rmse(history, room_params, heaters, t_wall_initial, dt=900.0):
     """Run continuous open-loop diagnostic; mirrors the production service path."""
     room_names = list(room_params.keys())
     base_model = HouseModel([
@@ -268,8 +267,8 @@ def _open_loop_rmse(history, room_params, heater_scales, t_wall_initial, dt=900.
     ])
     sim_model = _build_sim_model(base_model, room_params, room_names)
     sources = [
-        ElectricHeater(name, room_names[0], 2000.0, power_scale=float(scale))
-        for name, scale in heater_scales.items()
+        ElectricHeater(name, room_names[0], 2000.0)
+        for name in heaters
     ]
     system = HouseThermalSDE(sim_model, sources, dt, augment_offsets=False)
     result = compute_open_loop_predictions(
@@ -289,17 +288,17 @@ def _open_loop_rmse(history, room_params, heater_scales, t_wall_initial, dt=900.
 def test_small_synthetic_auto_id_near_zero_open_loop_rmse():
     """Auto-ID on SDE-consistent synthetic data → near-zero continuous open-loop RMSE.
 
-    Structural parameters (C, R_ext, heater scale) are pinned during estimation
+    Structural parameters (C, R_ext) are pinned during estimation
     to their true values — as they would be after a converged ML run cached in
     ``sysid_results``.  The estimator still identifies ``t_wall_initial`` from
     the data; the open-loop diagnostic must consume that value and reproduce
     the trajectory to numerical precision on the shared SDE integrator.
     """
     warnings.filterwarnings("ignore")
-    true_mass, true_r, true_scale = 3e6, 0.03, 0.8
+    true_mass, true_r = 3e6, 0.03
     dt = 900.0
     history = _sde_synthetic_history(
-        true_mass, true_r, true_scale, noise_std=0.0,
+        true_mass, true_r, noise_std=0.0,
     )
 
     prior_room = Room("a", thermal_mass=5e6, r_external=0.05, temperature=20.0)
@@ -311,14 +310,12 @@ def test_small_synthetic_auto_id_near_zero_open_loop_rmse():
         "thermal_mass": {"a": true_mass},
         "r_external": {"a": true_r},
         "internal_gain": {"a": 0.0},
-        "heater_scales": {"ha": true_scale},
     }
     result = estimator.estimate(history, locked_params=locked)
     assert result["success"]
 
     room_params = _room_params_from_estimate(result)
     t_wall_initial = result["estimated_t_wall_initial"]
-    heater_scales = result["estimated_heater_scales"]
 
     # Sanity: exact structural params + true wall seed → essentially zero error.
     true_params = {
@@ -329,12 +326,12 @@ def test_small_synthetic_auto_id_near_zero_open_loop_rmse():
         },
     }
     assert _open_loop_rmse(
-        history, true_params, {"ha": true_scale}, {"a": 20.0}, dt,
+        history, true_params, ["ha"], {"a": 20.0}, dt,
     ) < 0.01
 
     # Identified t_wall_initial from ML must close the loop on the same data.
     rmse = _open_loop_rmse(
-        history, room_params, heater_scales, t_wall_initial, dt,
+        history, room_params, ["ha"], t_wall_initial, dt,
     )
     assert rmse is not None
     assert rmse < 0.05, (
@@ -347,12 +344,12 @@ def test_open_loop_t_wall_initial_override_differs_from_air():
     """Identified t_wall_initial (≠ air) must improve the first-segment open-loop fit."""
     warnings.filterwarnings("ignore")
     dt = 900.0
-    true_mass, true_r, true_scale = 3e6, 0.03, 0.8
+    true_mass, true_r = 3e6, 0.03
     t_air0, t_wall0 = 19.0, 21.5
     assert abs(t_wall0 - t_air0) > 0.5
 
     history = _sde_synthetic_history(
-        true_mass, true_r, true_scale,
+        true_mass, true_r,
         n=120, dt=dt, t_air0=t_air0, t_wall0=t_wall0, noise_std=0.0,
     )
 
@@ -364,10 +361,10 @@ def test_open_loop_t_wall_initial_override_differs_from_air():
         },
     }
     rmse_with = _open_loop_rmse(
-        history, truth_params, {"ha": true_scale}, {"a": t_wall0}, dt,
+        history, truth_params, ["ha"], {"a": t_wall0}, dt,
     )
     rmse_without = _open_loop_rmse(
-        history, truth_params, {"ha": true_scale}, None, dt,
+        history, truth_params, ["ha"], None, dt,
     )
     assert rmse_with < rmse_without, (
         f"t_wall_initial override did not help: with={rmse_with}, "

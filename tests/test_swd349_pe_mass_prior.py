@@ -83,7 +83,6 @@ def test_mass_prior_weight_is_heavier_when_heater_is_unexcited():
     est = KalmanMLEstimator(rooms, sources, dt=900.0)
     layout = _ThetaLayout(
         n_rooms=1,
-        identifiable_sources=[],
         identifiable_pairs=[],
     )
     theta = np.concatenate([

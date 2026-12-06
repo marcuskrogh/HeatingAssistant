@@ -27,7 +27,7 @@ def _room(name: str = "studio"):
 
 
 def _heater(room: str = "studio", scale: float = 1.0):
-    return ElectricHeater("h", room, 3000.0, power_scale=scale)
+    return ElectricHeater("h", room, 3000.0)
 
 
 def _history(
@@ -91,7 +91,6 @@ def test_convert_history_std_carries_window_open_mask():
 def _eval_objective(est, history):
     layout = _ThetaLayout(
         n_rooms=1,
-        identifiable_sources=[],
         identifiable_pairs=[],
     )
     theta = np.concatenate(
@@ -142,7 +141,7 @@ def test_open_loop_objective_uses_unflagged_corruption():
 def test_open_loop_objective_excludes_only_flagged_room():
     """Two rooms: corrupt open-window on room A must not change room B's fit."""
     rooms = [_room("a"), _room("b")]
-    heaters = [_heater("a"), ElectricHeater("hb", "b", 3000.0, power_scale=1.0)]
+    heaters = [_heater("a"), ElectricHeater("hb", "b", 3000.0)]
     est = KalmanMLEstimator(rooms, heaters, dt=900.0)
 
     t0 = 1_000_000.0
@@ -169,7 +168,6 @@ def test_open_loop_objective_excludes_only_flagged_room():
 
     layout = _ThetaLayout(
         n_rooms=2,
-        identifiable_sources=[],
         identifiable_pairs=[],
     )
     theta = np.concatenate(

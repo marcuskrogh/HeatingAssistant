@@ -1,0 +1,226 @@
+{
+ "fitted": {
+  "max_power_W": 2340.4,
+  "cop_rated": 5.859,
+  "cop_temp_ref": 7.0,
+  "min_load_fraction": 0.7201,
+  "elec_temp_coeff": 0.08079,
+  "power_scale": 1.0,
+  "electric_at_full_load_ref_W": 399.5
+ },
+ "electric_fit": {
+  "train": {
+   "hourly_r2": 0.223,
+   "hourly_rmse_W": 167.0,
+   "bias_W": 0.0,
+   "daily_r2": 0.861,
+   "daily_rmse_W": 34.1,
+   "energy_ratio": 1.0,
+   "n_hours": 408
+  },
+  "test": {
+   "hourly_r2": 0.196,
+   "hourly_rmse_W": 226.7,
+   "bias_W": -34.6,
+   "daily_r2": 0.705,
+   "daily_rmse_W": 62.7,
+   "energy_ratio": 0.936,
+   "n_hours": 159
+  }
+ },
+ "live_set_electric": {
+  "train": {
+   "hourly_r2": 0.092,
+   "hourly_rmse_W": 204.5,
+   "bias_W": -96.3,
+   "daily_r2": 0.285,
+   "daily_rmse_W": 123.5,
+   "energy_ratio": 0.773,
+   "n_hours": 408
+  },
+  "test": {
+   "hourly_r2": 0.123,
+   "hourly_rmse_W": 314.3,
+   "bias_W": -209.9,
+   "daily_r2": 0.111,
+   "daily_rmse_W": 223.6,
+   "energy_ratio": 0.614,
+   "n_hours": 159
+  }
+ },
+ "table": [
+  {
+   "T_out": -5,
+   "cop": 4.1,
+   "heat_u0_W": 2323,
+   "elec_u0_W": 566,
+   "heat_over_elec_u0": 4.1,
+   "heat_u1_W": 3226,
+   "elec_u1_W": 787,
+   "heat_over_elec_u1": 4.1,
+   "live_heat_u1_W(scaled .6851)": 1186
+  },
+  {
+   "T_out": 0,
+   "cop": 4.69,
+   "heat_u0_W": 2111,
+   "elec_u0_W": 450,
+   "heat_over_elec_u0": 4.69,
+   "heat_u1_W": 2931,
+   "elec_u1_W": 625,
+   "heat_over_elec_u1": 4.69,
+   "live_heat_u1_W(scaled .6851)": 1356
+  },
+  {
+   "T_out": 2,
+   "cop": 4.97,
+   "heat_u0_W": 2008,
+   "elec_u0_W": 404,
+   "heat_over_elec_u0": 4.97,
+   "heat_u1_W": 2788,
+   "elec_u1_W": 561,
+   "heat_over_elec_u1": 4.97,
+   "live_heat_u1_W(scaled .6851)": 1438
+  },
+  {
+   "T_out": 4,
+   "cop": 5.29,
+   "heat_u0_W": 1891,
+   "elec_u0_W": 357,
+   "heat_over_elec_u0": 5.29,
+   "heat_u1_W": 2626,
+   "elec_u1_W": 496,
+   "heat_over_elec_u1": 5.29,
+   "live_heat_u1_W(scaled .6851)": 1531
+  },
+  {
+   "T_out": 7,
+   "cop": 5.86,
+   "heat_u0_W": 1662,
+   "elec_u0_W": 288,
+   "heat_over_elec_u0": 5.78,
+   "heat_u1_W": 2308,
+   "elec_u1_W": 399,
+   "heat_over_elec_u1": 5.78,
+   "live_heat_u1_W(scaled .6851)": 1695
+  },
+  {
+   "T_out": 10,
+   "cop": 6.56,
+   "heat_u0_W": 1277,
+   "elec_u0_W": 218,
+   "heat_over_elec_u0": 5.86,
+   "heat_u1_W": 1773,
+   "elec_u1_W": 303,
+   "heat_over_elec_u1": 5.86,
+   "live_heat_u1_W(scaled .6851)": 1898
+  }
+ ],
+ "room_rebalance": {
+  "UA_W_per_K": 146.45,
+  "internal_gain_W": 82.7,
+  "note": "UA*(T-To) - q_int absorbs the extra modelled heat; solar 2.207 and C 200 MJ/K unchanged",
+  "residual_rms_W": 104.7,
+  "mean_extra_heat_W": 1127.8,
+  "mean_heat_new_W": 2310.8,
+  "mean_heat_live_W": 1183.0
+ },
+ "room_scores_rmse_bias_K": {
+  "live pump + live room": {
+   "4h": {
+    "train": [
+     0.737,
+     -0.01
+    ],
+    "test": [
+     0.919,
+     -0.048
+    ]
+   },
+   "12h": {
+    "train": [
+     1.061,
+     -0.02
+    ],
+    "test": [
+     1.395,
+     -0.054
+    ]
+   },
+   "24h": {
+    "train": [
+     0.471,
+     -0.017
+    ],
+    "test": [
+     0.429,
+     -0.009
+    ]
+   }
+  },
+  "refit pump + live room (no rebalance)": {
+   "4h": {
+    "train": [
+     0.74,
+     0.064
+    ],
+    "test": [
+     0.917,
+     0.051
+    ]
+   },
+   "12h": {
+    "train": [
+     1.079,
+     0.202
+    ],
+    "test": [
+     1.412,
+     0.241
+    ]
+   },
+   "24h": {
+    "train": [
+     0.65,
+     0.423
+    ],
+    "test": [
+     0.722,
+     0.581
+    ]
+   }
+  },
+  "refit pump + rebalanced room": {
+   "4h": {
+    "train": [
+     0.734,
+     -0.011
+    ],
+    "test": [
+     0.914,
+     -0.047
+    ]
+   },
+   "12h": {
+    "train": [
+     1.048,
+     -0.021
+    ],
+    "test": [
+     1.376,
+     -0.051
+    ]
+   },
+   "24h": {
+    "train": [
+     0.459,
+     -0.019
+    ],
+    "test": [
+     0.421,
+     -0.005
+    ]
+   }
+  }
+ }
+}

@@ -1,25 +1,12 @@
-"""Tests for adaptive heater-scale prior weighting."""
+"""Wall-temperature initial prior of the estimator."""
 
 import sys
 import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from heatingassistant.engine.parameter_estimator import (
-    _adaptive_alpha_prior_weight,
-    _ALPHA_PRIOR_WEIGHT,
-    _ALPHA_PRIOR_WEIGHT_EXCITED,
-    KalmanMLEstimator,
-)
+from heatingassistant.engine.parameter_estimator import KalmanMLEstimator
 from heatingassistant.engine.thermal_model import Room
-from heatingassistant.engine.heat_sources import ElectricHeater
-
-
-def test_adaptive_alpha_weaker_when_excited():
-    excited = [{"u": [0.0 if i % 4 else 1.0]} for i in range(80)]
-    constant = [{"u": [0.5]} for _ in range(80)]
-    assert _adaptive_alpha_prior_weight(excited, 1, 10) == _ALPHA_PRIOR_WEIGHT_EXCITED
-    assert _adaptive_alpha_prior_weight(constant, 1, 10) == _ALPHA_PRIOR_WEIGHT
 
 
 def test_wall_init_prior_uses_air_outdoor_blend():

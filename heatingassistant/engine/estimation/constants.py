@@ -48,13 +48,11 @@ _MASS_BOUND_FACTOR = 5.0
 #: Extra MAP weight on log C toward the configured prior when heater
 #: duty is unexcited.  Default lambda=0.01 leaves log C almost
 #: unconstrained against summed open-loop SSE, so the joint optimum
-#: rides "C huge / R huge" to the bound.  Weight 16 sits between
-#: excited-alpha (4) and unexcited-alpha (25).
+#: rides "C huge / R huge" to the bound.
 _MASS_PRIOR_WEIGHT = 16.0
 
-#: Reduced log-C prior weight when heater duty varies enough that C
-#: and alpha are jointly identifiable.  Matches excited-alpha so
-#: identification stays responsive on well-excited windows.
+#: Reduced log-C prior weight when heater duty varies enough that C is
+#: identifiable, so identification stays responsive on excited windows.
 _MASS_PRIOR_WEIGHT_EXCITED = 4.0
 
 
@@ -93,23 +91,6 @@ _UA_OPEN_HI = 50.0
 #: Prior std [W/K] for UA_open (MAP toward 0).  Same order as the
 #: assumed-UA bake-off guess (15 W/K).
 _UA_OPEN_PRIOR_STD = 15.0
-
-#: Log-space bounds for heater power-scale α (multiplicative on max_power).
-_LOG_ALPHA_LO = math.log(0.3)   # 30 % of rated
-_LOG_ALPHA_HI = math.log(3.0)   # 300 % of rated
-
-#: Relative MAP-prior weight for the heater power-scale α when heater duty
-#: cycle variation is weak (unexcited / constant-on).  A heater's rated
-#: power is usually known to within ~±20 %, so α carries real prior
-#: information and this weight keeps the joint optimum off the documented
-#: "C huge / R huge" degenerate ridge.
-_ALPHA_PRIOR_WEIGHT = 25.0
-
-#: Reduced α prior weight when duty-cycle excitation is strong enough that
-#: the data can identify the scale without being pinned to the rated value.
-#: Underestimating heater influence was traced to this prior dominating the
-#: open-loop MSE gradient on excited windows.
-_ALPHA_PRIOR_WEIGHT_EXCITED = 4.0
 
 #: Minimum std of inter-room temperature difference for R_ij identifiability.
 _MIN_TEMP_DIFF_STD = 0.3   # °C

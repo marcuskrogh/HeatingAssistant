@@ -76,11 +76,6 @@ export function paramsCardHtml(defaults) {
       <div class="tuning-params-grid" id="inter-room-r-list"></div>
     </div>
 
-    <div class="params-subsection" id="heater-scales-subsection">
-      <div class="params-subsection__title">Heater Power Scales</div>
-      <div class="tuning-params-grid" id="heater-scales-list"></div>
-    </div>
-
     <div class="params-subsection">
       <div class="params-subsection__title">Stochastic Parameters</div>
       <div class="tuning-params-grid">
