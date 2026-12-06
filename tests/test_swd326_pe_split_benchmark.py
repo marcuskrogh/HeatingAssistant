@@ -32,7 +32,6 @@ TRUTH = {
     "thermal_mass": 8.0e6,
     "r_external": 0.025,
     "solar_scale": 1.5,
-    "power_scale": 1.0,
     "c_air_fraction": 0.08,
     "r_aw_fraction": 0.35,
     "internal_gain": 0.0,
@@ -43,7 +42,6 @@ PRIOR = {
     "thermal_mass": 4.0e6,
     "r_external": 0.05,
     "solar_scale": 1.0,
-    "power_scale": 1.0,
     "c_air_fraction": 0.05,
     "r_aw_fraction": 0.25,
     "internal_gain": 0.0,
@@ -81,9 +79,9 @@ def _prior_room() -> Room:
     )
 
 
-def _heater(power_scale: float = 1.0) -> ElectricHeater:
+def _heater() -> ElectricHeater:
     return ElectricHeater(
-        name=HEATER, room=ROOM, max_power=2000.0, power_scale=power_scale,
+        name=HEATER, room=ROOM, max_power=2000.0,
     )
 
 
@@ -118,13 +116,13 @@ def simulate_history(
     rng = np.random.default_rng(seed)
     room = _truth_room()
     model = HouseModel([room])
-    heater = _heater(TRUTH["power_scale"])
+    heater = _heater()
     recs: List[Dict[str, Any]] = []
     tout = 2.0
     for k in range(n_steps):
         duty, solar = _excitation(kind, k)
         tout = 2.0 + 4.0 * math.sin(2.0 * math.pi * k / 96.0)
-        q_heat = duty * heater.max_power * heater.efficiency * TRUTH["power_scale"]
+        q_heat = duty * heater.max_power * heater.efficiency
         model.step(
             dt=DT_S,
             heat_inputs={ROOM: q_heat},
@@ -186,7 +184,7 @@ def concat_with_starts(
 
 def _estimator() -> KalmanMLEstimator:
     return KalmanMLEstimator(
-        [_prior_room()], [_heater(PRIOR["power_scale"])],
+        [_prior_room()], [_heater()],
         dt=DT_S, regularization=0.01, max_window_steps=40,
     )
 
@@ -210,9 +208,6 @@ def _theta_from_result(result: Dict[str, Any]) -> Dict[str, float]:
         "r_external": float(ep.get("r_external", math.nan)),
         "solar_scale": float(
             result.get("estimated_solar_scales", {}).get(ROOM, math.nan)
-        ),
-        "power_scale": float(
-            result.get("estimated_heater_scales", {}).get(HEATER, math.nan)
         ),
         "success": 1.0 if result.get("success") else 0.0,
     }
@@ -313,7 +308,7 @@ def run_bakeoff() -> List[Row]:
             theta = _theta_from_result(result)
             rel = {
                 k: _rel_err(theta[k], TRUTH[k])
-                for k in ("thermal_mass", "r_external", "solar_scale", "power_scale")
+                for k in ("thermal_mass", "r_external", "solar_scale")
             }
             extra = ""
             if name == "separated_staged":
@@ -344,7 +339,6 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
         f"- thermal_mass = {TRUTH['thermal_mass']:.3e} J/K",
         f"- r_external = {TRUTH['r_external']} K/W",
         f"- solar_scale = {TRUTH['solar_scale']}",
-        f"- power_scale (α) = {TRUTH['power_scale']}",
         f"- Prior (wrong on purpose): C={PRIOR['thermal_mass']:.3e}, "
         f"R={PRIOR['r_external']}, s={PRIOR['solar_scale']}",
         "",
@@ -361,8 +355,8 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
         "",
         "## Relative |error| vs true θ",
         "",
-        "| Scenario | Procedure | OK | C | R_ext | solar_scale | α | notes |",
-        "|----------|-----------|----|---|-------|-------------|---|-------|",
+        "| Scenario | Procedure | OK | C | R_ext | solar_scale | notes |",
+        "|----------|-----------|----|---|-------|-------------|-------|",
     ]
     for row in rows:
         def fmt(key: str) -> str:
@@ -373,14 +367,14 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
             f"| {row.scenario} | {row.procedure} | "
             f"{'yes' if row.success else 'no'} | "
             f"{fmt('thermal_mass')} | {fmt('r_external')} | "
-            f"{fmt('solar_scale')} | {fmt('power_scale')} | {notes} |"
+            f"{fmt('solar_scale')} | {notes} |"
         )
     lines.extend([
         "",
         "## Recovered values",
         "",
-        "| Scenario | Procedure | C | R_ext | solar_scale | α |",
-        "|----------|-----------|---|-------|-------------|---|",
+        "| Scenario | Procedure | C | R_ext | solar_scale |",
+        "|----------|-----------|---|-------|-------------|",
     ])
     for row in rows:
         t = row.theta
@@ -388,8 +382,7 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
             f"| {row.scenario} | {row.procedure} | "
             f"{t.get('thermal_mass', float('nan')):.3e} | "
             f"{t.get('r_external', float('nan')):.4f} | "
-            f"{t.get('solar_scale', float('nan')):.3f} | "
-            f"{t.get('power_scale', float('nan')):.3f} |"
+            f"{t.get('solar_scale', float('nan')):.3f} |"
         )
     lines.extend([
         "",
@@ -399,7 +392,7 @@ def write_report(rows: List[Row], path: str = REPORT_PATH) -> str:
         "`r_external`, then lock them.",
         "- Heater-off and solar on (`u` ≤ 0.02 and `Q_solar` > 1 W): identify "
         "`solar_scale`, then lock it.",
-        "- Full combined window: remaining parameters (including heater α) "
+        "- Full combined window: remaining parameters "
         "with those locks.",
         "",
         "## Open",

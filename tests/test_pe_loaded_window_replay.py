@@ -211,3 +211,134 @@ async def test_open_loop_six_hour_horizon_is_last_24_records(tmp_path: Path) -> 
     loaded_room = loaded["per_room"]["Office"]
     assert len(loaded_room["simulation"]) == len(records)
     assert len(loaded_room["heating_power"]) == len(records)
+
+
+def _series(start: float, step: float, count: int) -> list[dict]:
+    records = []
+    for index in range(count):
+        stamp = start + index * step
+        records.append(
+            {
+                "y": [21.0 + 0.01 * index],
+                "u": [1.0 if index % 2 == 0 else 0.0],
+                "d_outdoor": 4.0,
+                "d_solar": {"Office": 0.0},
+                "window_open": {"Office": False},
+                "timestamp": stamp,
+            }
+        )
+    return records
+
+
+def _room_params() -> dict:
+    return {
+        "room_name": "office",
+        "sigma_w": 0.1,
+        "sigma_v": 0.5,
+        "thermal_mass_office": 5_000_000.0,
+        "r_external_office": 0.05,
+        "internal_gain_office": 0.0,
+        "solar_scale_office": 1.0,
+    }
+
+
+async def _dataset_apart_from_live_buffer(tmp_path: Path) -> tuple[HeatingRuntime, list[dict], list[dict], str]:
+    """October snapshot in the store; December samples only in the live buffer.
+
+    The page's default horizon is the trailing six hours of whatever is live.
+    A loaded dataset must not be replayed from that buffer.
+    """
+
+    runtime = _runtime(tmp_path)
+    october_start = datetime(2026, 10, 2, 7, 12, tzinfo=timezone.utc).timestamp()
+    saved = _series(october_start, 900.0, 80)
+    runtime._history_buffer.extend(saved)
+    created = await sysid_services.handle_create_dataset(
+        runtime,
+        {
+            "name": "10days",
+            "room_name": "Office",
+            "window_start": saved[0]["timestamp"],
+            "window_end": saved[-1]["timestamp"],
+        },
+    )
+    december_end = datetime(2026, 12, 5, 8, 0, tzinfo=timezone.utc).timestamp()
+    live = _series(december_end - 39 * 900.0, 900.0, 40)
+    runtime._history_buffer.clear()
+    runtime._history_buffer.extend(live)
+    return runtime, saved, live, created["dataset_id"]
+
+
+def _assert_replay_matches(room: dict, records: list[dict]) -> None:
+    simulation = room["simulation"]
+    heating = room["heating_power"]
+    assert simulation[0]["time"] == pytest.approx(records[0]["timestamp"])
+    assert simulation[-1]["time"] == pytest.approx(records[-1]["timestamp"])
+    assert len(simulation) == len(records)
+    assert len(heating) == len(records)
+
+
+@pytest.mark.asyncio
+async def test_loaded_dataset_run_ignores_page_window(tmp_path: Path) -> None:
+    """LOAD then Run sends dataset_id plus the page window.
+
+    On a phone the datetime fields often stay on the default horizon (about
+    one day, or the trailing six hours) while the dataset id is still set.
+    Reconstruction used to clip to that page window and leave heating_power
+    on the full snapshot. Open loop must keep the snapshot as well, even
+    when horizon_hours is sent beside the dataset id.
+    """
+
+    runtime, saved, live, dataset_id = await _dataset_apart_from_live_buffer(tmp_path)
+    page_window = {
+        "dataset_id": dataset_id,
+        "window_start": live[-25]["timestamp"],
+        "window_end": live[-1]["timestamp"],
+        "horizon_hours": const.DEFAULT_PARAMETER_ESTIMATION_HORIZON_HOURS,
+        **_room_params(),
+    }
+    trailing_slice = {
+        "dataset_id": dataset_id,
+        "window_start": saved[-25]["timestamp"],
+        "window_end": saved[-1]["timestamp"],
+        "horizon_hours": const.DEFAULT_PARAMETER_ESTIMATION_HORIZON_HOURS,
+        **_room_params(),
+    }
+
+    for payload in (page_window, trailing_slice):
+        ekf = await sysid_services.handle_run_sysid_simulation(runtime, payload)
+        assert "error" not in ekf
+        _assert_replay_matches(ekf["per_room"]["Office"], saved)
+        published_ekf = sysid_sensor_attrs(runtime, "Office")
+        assert len(published_ekf["simulation"]) == len(saved)
+        assert len(published_ekf["heating_power"]) == len(saved)
+
+        opened = await sysid_services.handle_run_open_loop_simulation(runtime, payload)
+        assert "error" not in opened
+        _assert_replay_matches(opened["per_room"]["Office"], saved)
+        published_ol = open_loop_sensor_attrs(runtime, "Office")
+        assert len(published_ol["simulation"]) == len(saved)
+        assert len(published_ol["heating_power"]) == len(saved)
+
+
+@pytest.mark.asyncio
+async def test_run_without_loaded_dataset_keeps_default_horizon(tmp_path: Path) -> None:
+    """No LOAD: both runs stay on the live trailing six hours."""
+
+    runtime, saved, live, _dataset_id = await _dataset_apart_from_live_buffer(tmp_path)
+    payload = {
+        "horizon_hours": const.DEFAULT_PARAMETER_ESTIMATION_HORIZON_HOURS,
+        **_room_params(),
+    }
+    tail = live[-25:]
+
+    ekf = await sysid_services.handle_run_sysid_simulation(runtime, payload)
+    assert "error" not in ekf
+    _assert_replay_matches(ekf["per_room"]["Office"], tail)
+    assert ekf["per_room"]["Office"]["simulation"][0]["time"] != pytest.approx(
+        saved[0]["timestamp"]
+    )
+
+    opened = await sysid_services.handle_run_open_loop_simulation(runtime, payload)
+    assert "error" not in opened
+    _assert_replay_matches(opened["per_room"]["Office"], tail)

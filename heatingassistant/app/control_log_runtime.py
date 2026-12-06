@@ -436,7 +436,7 @@ class ControlLogMixin:
                 "max_power": _finite(getattr(source, "max_power", None)),
                 "min_power": _finite(getattr(source, "min_power", None)),
                 "cop_rated": _finite(getattr(source, "cop_rated", None)),
-                "power_scale": _finite(getattr(source, "power_scale", None)),
+                "elec_temp_coeff": _finite(getattr(source, "elec_temp_coeff", None)),
                 "max_temp_offset": _finite(getattr(source, "max_temp_offset", None)),
                 "delta_sat": _finite(getattr(source, "delta_sat", None)),
             }

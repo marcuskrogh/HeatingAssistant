@@ -393,12 +393,12 @@ where $\Delta\mathbf{u}[k] = \mathbf{u}[k] - \mathbf{u}[k{-}1]$ (with $\mathbf{u
 |--------|----------------|
 | $\mathbf{z}[k] = \mathbf{g}(\mathbf{x}[k])$ | Controlled output — room temperatures — at step *k* |
 | $\mathbf{z}_{\text{ref}}$ | Reference (room setpoints) |
-| $\mathbf{Q}$ | Stage output tracking cost (default: $\mathbf{I}$) |
-| $\mathbf{P}$ | Terminal output tracking cost (`terminal_weight` × $\mathbf{Q}$, default: $100 \cdot \mathbf{I}$).  A large value strongly encourages the predicted trajectory to reach the setpoint by the end of the horizon, significantly improving steady-state tracking. |
-| $\mathbf{R}$ | Input cost (`energy_weight` × $\mathbf{I}$, default: $0.01 \cdot \mathbf{I}$) |
-| $\mathbf{S}$ | Input rate-of-change cost (`smoothing_weight` × $\mathbf{I}$, default: $0.1 \cdot \mathbf{I}$).  Set `smoothing_weight` to `0.0` to disable. |
+| $\mathbf{Q}$ | Stage setpoint-deviation cost. Diagonal. Each room temperature uses that room's `tracking_weight`, or the house value when the room has none (default: $0 \cdot \mathbf{I}$) |
+| $\mathbf{P}$ | Terminal setpoint-deviation cost (`terminal_weight` × $\mathbf{Q}$, default multiplier $100$).  A large value strongly encourages the predicted trajectory to reach the setpoint by the end of the horizon, significantly improving steady-state tracking. |
+| $\mathbf{R}$ | Input cost (`energy_weight` × $\mathbf{I}$, default: $0.01 \cdot \mathbf{I}$). House-wide |
+| $\mathbf{S}$ | Input rate of movement penalty. Diagonal. Each heater command uses the penalty of the room that heater serves (`input_rate_of_movement_penalty`, default house value $0.1$). A room with no value uses the house value. All zeros disables $\mathbf{S}$. A stored `smoothing_weight` is migrated to this key |
 | $\mathbf{z}_{\min}, \mathbf{z}_{\max}$ | Soft output constraint bounds: $\mathbf{z}_{\text{ref}} \pm \delta$ where $\delta$ = `constraint_offset` (default 2.0 °C) |
-| $\rho_z$ | Soft constraint penalty weight (default: $10^4$) |
+| $\rho_z$ | Comfort-band violation penalty, one quadratic weight per room (`soft_constraint_weight`, default $1000$) plus a linear weight per room (`soft_constraint_linear_weight`, default $0$). A room with no value uses the house value. The nonlinear planner uses only the quadratic term |
 | $\mathbf{u}[k]$ | Input vector (continuous fractions $\in [0, 1]$) |
 
 The predicted state trajectory is propagated by linearizing the nonlinear SDE around the current operating point (x̂, u_prev, d_now) using the analytic Jacobians, then discretizing the local linear model via ZOH.  The resulting convex QP is solved via **OSQP/HiGHS** with box constraints $0 \le \mathbf{u}[k] \le 1$.
@@ -407,7 +407,7 @@ The **terminal cost** $\mathbf{P}$ is the key mechanism for achieving setpoint t
 
 The input cost $\mathbf{R}$ softly discourages running heaters when the room is close to setpoint.  Increasing `energy_weight` makes the controller more energy-conservative at the expense of tighter temperature tracking.
 
-The smoothing cost $\mathbf{S}$ penalises *changes* in the control input from one step to the next.  This prevents the controller from toggling heaters on and off aggressively, resulting in more stable actuator commands and less wear on compressor-based heat sources.  Increasing `smoothing_weight` makes the controller more reluctant to change its actions between time steps.
+The input rate of movement penalty $\mathbf{S}$ is a diagonal matrix. It penalises *changes* in each heater command from one step to the next. This prevents the controller from toggling heaters on and off aggressively, resulting in more stable actuator commands and less wear on compressor-based heat sources. Increasing a room's penalty makes only that room's heaters more reluctant to change. The comfort-band violation penalties are also diagonal, one quadratic weight and one linear weight per room. The setpoint deviation penalty is the diagonal of $\mathbf{Q}$.
 
 **On-off sources** (e.g. `switch.*` entities) are modelled with a duty-cycle relaxation: the MPC optimises the continuous fraction $u \in [0, 1]$, interpreted as the proportion of the sampling interval `update_interval` for which the source is active.  The App runtime maps this fraction to on/off commands on the bridged HA entity.
 

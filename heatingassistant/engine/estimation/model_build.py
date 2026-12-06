@@ -42,7 +42,7 @@ def _theta_model_quantities(
         MAX_INFILTRATION_FRACTION,
         SOLAR_WALL_FRACTION,
     )
-    (log_mass, log_r, _q_int, _t_wall_init, log_alpha, log_r_ij,
+    (log_mass, log_r, _q_int, _t_wall_init, log_r_ij,
      log_solar, c_air, r_aw) = layout.unpack(theta)
     n = est._n
 
@@ -78,16 +78,13 @@ def _theta_model_quantities(
     fc = np.ones(n)
     rf = np.ones(n)
 
-    heater_scales = np.ones(est._n_u)
-    for k_la, s_idx in enumerate(layout.identifiable_sources):
-        heater_scales[s_idx] = float(np.exp(log_alpha[k_la]))
     g_ij_vec = np.exp(-log_r_ij) if len(log_r_ij) else np.array([])
 
     return {
         "C_a": C_a, "C_w": C_w, "fc": fc, "rf": rf, "s": s,
         "g_inf": g_inf, "g_aw": g_aw, "g_we": g_we,
         "facade": facade, "wall_frac": float(SOLAR_WALL_FRACTION),
-        "heater_scales": heater_scales, "g_ij": g_ij_vec,
+        "g_ij": g_ij_vec,
     }
 
 
@@ -177,7 +174,7 @@ def _build_system(
 ) -> Optional[HouseThermalSystem]:
     """Build a :class:`HouseThermalSystem` for the supplied parameters.
 
-    Internal-gain and heater-scale parameters are *not* baked into the
+    Internal-gain parameters are *not* baked into the
     rebuilt system; they are applied externally during the Kalman
     forward pass.  Solar scales and envelope splits stay at their
     configured values (this entry point predates those parameters and
@@ -204,11 +201,11 @@ def _build_parametric_system(
     Build a parametric HouseThermalSDE from theta for estimation.
 
     All structural parameters (C, R_ext, R_ij, solar scale, envelope
-    splits) are baked into the model matrices; q_int and the heater
-    scales remain in θ and are applied inside ``HouseThermalSDE.f``.
+    splits) are baked into the model matrices; q_int remains in θ and is
+    applied inside ``HouseThermalSDE.f``.
     """
     try:
-        (log_mass, log_r, _q_int, _t_wall_init, _log_alpha, log_r_ij,
+        (log_mass, log_r, _q_int, _t_wall_init, log_r_ij,
          log_solar, c_air, r_aw) = layout.unpack(theta)
 
         log_r_ij_map: Optional[Dict[Tuple[int, int], float]] = None
@@ -223,11 +220,8 @@ def _build_parametric_system(
             log_solar=log_solar, c_air=c_air, r_aw=r_aw,
         )
         model = HouseModel(new_rooms)
-        # HouseThermalSystem._get_heater_scales expects the OLD layout:
-        #   [log_mass(n), log_r(n), q_int(n), log_alpha(*), ...]
-        # Our _ThetaLayout inserts t_wall_init at [3n, 4n), so we strip
-        # that block before handing theta to the model, ensuring the
-        # hardcoded offset 3*n lands on log_alpha as expected.
+        # HouseThermalSystem reads q_int at [2n, 3n); strip the (empty on
+        # 1R1C) t_wall_init block so later offsets stay aligned.
         a_tw, b_tw = layout.idx_t_wall_init
         theta_for_model = np.concatenate([theta[:a_tw], theta[b_tw:]])
         return HouseThermalSystem(
@@ -236,7 +230,6 @@ def _build_parametric_system(
             sigma_v=math.sqrt(est._R_var),
             augment_offsets=False,
             n_int_steps=10,
-            identifiable_sources=layout.identifiable_sources,
             theta=theta_for_model,
         )
     except Exception as exc:

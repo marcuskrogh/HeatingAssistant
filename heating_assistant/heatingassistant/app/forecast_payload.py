@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -25,6 +25,7 @@ def build_app_forecast_payload(
     now: datetime | None = None,
     room_power_meta: Mapping[str, Mapping[str, float]] | None = None,
     control_trajectory: ControlTrajectory | None = None,
+    room_capacity: Callable[[str, float], float | None] | None = None,
 ) -> dict[str, Any]:
     """Assemble dashboard forecast arrays from cached MPC trajectories.
 
@@ -37,6 +38,12 @@ def build_app_forecast_payload(
     static setpoint ± comfort_offset is held flat across the horizon.
 
     Room keys use :func:`room_slug` so they match synthetic entity / UI slugs.
+
+    Each step's ``heating_capacity`` is the heat limit at that step's outdoor
+    temperature: from the plan's ``power_trace`` when present, else from
+    ``room_capacity(room, outdoor)``, else the current capacity. Steps also
+    carry ``max_heating_power_W``, ``max_cooling_power_W``,
+    ``electrical_power_W`` and ``cop`` when the plan has a power trace.
     """
 
     now = now or datetime.now(timezone.utc)
@@ -47,6 +54,7 @@ def build_app_forecast_payload(
     predictions = list(snapshot.get("predictions") or [])
     linearised = list(snapshot.get("linearised_predictions") or [])
     heating_schedule = list(snapshot.get("heating_schedule") or [])
+    power_trace = list(snapshot.get("power_trace") or [])
     outdoor_forecast = list(snapshot.get("outdoor_forecast") or [])
     solar_forecast = list(snapshot.get("solar_forecast") or [])
     filtered_temps = snapshot.get("filtered_temperatures") or {}
@@ -87,7 +95,8 @@ def build_app_forecast_payload(
         meta = dict(power_meta.get(name) or {})
 
         bridge_capacity = _capacity_at(
-            power_meta, name, outdoor_temp if outdoor_temp is not None else None
+            power_meta, name, outdoor_temp if outdoor_temp is not None else None,
+            room_capacity,
         )
         now_sp, now_off, now_on = step_setpoint_offset(
             control_trajectory,
@@ -162,9 +171,13 @@ def build_app_forecast_payload(
             if i < len(outdoor_forecast):
                 step_outdoor = float(outdoor_forecast[i])
                 entry["outdoor_temp"] = round(step_outdoor, 2)
-            capacity = _capacity_at(power_meta, name, step_outdoor)
+            trace = _step_trace(power_trace, i, name)
+            capacity = trace.get("max_heating_power_W")
+            if capacity is None:
+                capacity = _capacity_at(power_meta, name, step_outdoor, room_capacity)
             if capacity is not None:
                 entry["heating_capacity"] = capacity
+            entry.update(trace)
             if i < len(linearised) and isinstance(linearised[i], Mapping):
                 lin = linearised[i].get(name)
                 if lin is not None:
@@ -188,7 +201,10 @@ def build_app_forecast_payload(
                 raw_lin = linearised[main_n - 1].get(name)
                 if raw_lin is not None:
                     last_lin = round(float(raw_lin), 2)
-            last_capacity = _capacity_at(power_meta, name, last_outdoor)
+            last_trace = _step_trace(power_trace, main_n - 1, name)
+            last_capacity = last_trace.get("max_heating_power_W")
+            if last_capacity is None:
+                last_capacity = _capacity_at(power_meta, name, last_outdoor, room_capacity)
             last_sp, last_off, last_on = step_setpoint_offset(
                 control_trajectory,
                 name,
@@ -219,6 +235,7 @@ def build_app_forecast_payload(
                     entry["outdoor_temp"] = round(float(last_outdoor), 2)
                 if last_capacity is not None:
                     entry["heating_capacity"] = last_capacity
+                entry.update(last_trace)
                 forecast.append(entry)
                 trajectory.append(last_temp)
 
@@ -343,18 +360,55 @@ def _step_solar(schedule: list[Any], index: int, room_name: str) -> float | None
     return round(float(value), 1)
 
 
+_TRACE_KEYS = (
+    "max_heating_power_W",
+    "max_cooling_power_W",
+    "electrical_power_W",
+    "cop",
+)
+
+
+def _step_trace(power_trace: list[Any], index: int, room_name: str) -> dict[str, Any]:
+    """Heat limits, electrical power and COP for one plan step, if traced."""
+
+    if index < 0 or index >= len(power_trace) or not isinstance(power_trace[index], Mapping):
+        return {}
+    raw = power_trace[index].get(room_name)
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, Any] = {}
+    for key in _TRACE_KEYS:
+        value = raw.get(key)
+        if value is None:
+            if key == "cop" and key in raw:
+                out[key] = None
+            continue
+        try:
+            out[key] = round(float(value), 3 if key == "cop" else 1)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def _capacity_at(
     power_meta: Mapping[str, Mapping[str, float]],
     room_name: str,
     outdoor_temp: float | None,
+    room_capacity: Callable[[str, float], float | None] | None = None,
 ) -> float | None:
-    """Best-effort heating capacity for a step.
+    """Heating capacity for a step at that step's outdoor temperature.
 
-    When outdoor temp is unknown, fall back to the room's current rated max.
-    Per-step COP recalculation needs heat-source objects; the runtime passes
-    snapshot-time rated capacity which is already outdoor-aware.
+    Uses ``room_capacity(room, outdoor)`` when given and the outdoor
+    temperature is known. Falls back to the room's current capacity.
     """
 
+    if room_capacity is not None and outdoor_temp is not None:
+        try:
+            value = room_capacity(room_name, float(outdoor_temp))
+        except (TypeError, ValueError):
+            value = None
+        if value is not None:
+            return round(float(value), 1)
     meta = power_meta.get(room_name)
     if not meta:
         return None

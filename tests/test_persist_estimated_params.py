@@ -37,10 +37,9 @@ def _make_room(name="living_room", thermal_mass=5_000_000.0, r_external=0.05, in
     return room
 
 
-def _make_source(name="heater", power_scale=1.0, max_power=2000.0, room="lr"):
+def _make_source(name="heater", max_power=2000.0, room="lr"):
     src = SimpleNamespace()
     src.name = name
-    src.power_scale = power_scale
     src.max_power = max_power
     src.room = room
     return src
@@ -163,7 +162,7 @@ def test_apply_estimated_parameters_sets_internal_gain_and_power_scale():
     import custom_components.heating_assistant.coordinator as coord_mod
 
     room = _make_room("lr", 5e6, 0.05, internal_gain=0.0)
-    src = _make_source("hp", power_scale=1.0)
+    src = _make_source("hp")
     coordinator = _FakeCoordinator([room], [src])
 
     mock_controller = MagicMock()
@@ -372,7 +371,7 @@ def test_store_identified_parameters_applies_full_parameter_set():
     from heatingassistant.engine.const import CONF_ESTIMATED_PARAMS
 
     room = _make_room("lr", 5e6, 0.05)
-    src = _make_source("hp", power_scale=1.0, room="lr")
+    src = _make_source("hp", room="lr")
     coordinator = _FakeCoordinator([room], [src])
 
     mock_controller = MagicMock()
@@ -404,7 +403,7 @@ def test_store_identified_parameters_applies_full_parameter_set():
 
     # Restart: a fresh model at defaults restores the full set.
     fresh_room = _make_room("lr", 5e6, 0.05)
-    fresh_src = _make_source("hp", power_scale=1.0, room="lr")
+    fresh_src = _make_source("hp", room="lr")
     fresh = _FakeCoordinator([fresh_room], [fresh_src])
     coord_mod.HeatingAssistantCoordinator._restore_estimated_parameters(
         fresh, snapshot

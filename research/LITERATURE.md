@@ -15,7 +15,7 @@ Each section maps literature to the current implementation and to opportunities 
 | Parameter ID | CD-EKF PED + IPOPT, triggered once after ~14 days | `HISTORY_BUFFER_SIZE=480` (120 h at 15 min) |
 | MPC | Linearised QP (OSQP/HiGHS), soft output bounds | `horizon=100` steps (~25 h), `update_interval=900` s |
 | Comfort | Symmetric corridor `[setpoint ± comfort_offset]` | `DEFAULT_COMFORT_OFFSET=2.0` °C |
-| Cost weights | Q (tracking), R (energy), S (smoothing), ρ (soft bound), P=λQ (terminal) | `tracking_weight=0`, `soft_constraint_weight=1000`, `terminal_weight=100` |
+| Cost weights | Q (setpoint deviation), R (energy), S (input rate of movement), ρ (comfort band), P=λQ (terminal) | `tracking_weight=0`, `input_rate_of_movement_penalty=0.1`, `soft_constraint_weight=1000`, `terminal_weight=100` |
 | Heat pump COP | Carnot-scaled from rated COP | `DEFAULT_COP_RATED=3.5` at 7 °C |
 | Disturbance forecast | Weather entity outdoor temperature (no bias correction) | — |
 
@@ -167,7 +167,7 @@ Heating Assistant uses **zone control**: `tracking_weight=0` by default, relying
 | Parameter | Current default | Literature recommendation | Action |
 |-----------|----------------|---------------------------|--------|
 | `energy_weight` (R) | 0.01 | Scale so typical u² term ≈ typical comfort violation cost; 0.001–0.5 range documented | Add tuning wizard with scaled preview |
-| `smoothing_weight` (S) | 0.1 | Essential for oscillation suppression (Paper #41); 0.05–0.5 for heat pumps | Document; increase default for HP-heavy installs |
+| `input_rate_of_movement_penalty` (S) | 0.1 | Essential for oscillation suppression (Paper #41); 0.05–0.5 for heat pumps | Document; increase default for HP-heavy installs |
 | `terminal_weight` (λ) | 100 | Force convergence by horizon end; 50–500 typical; P=λQ | Keep; expose schedule-dependent λ |
 | `tracking_weight` (Q) | 0 | Zone control valid; 0.01–1.0 if centre tracking desired | Document trade-off in TUNING.md |
 | `energy_price_weight` | 1.0 | Active when price entity configured | Validate against Paper #47 price-weight placement |

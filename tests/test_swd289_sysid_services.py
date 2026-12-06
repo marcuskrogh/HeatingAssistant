@@ -134,7 +134,7 @@ async def test_estimate_parameters_ml_dry_run_populates_sysid_sensor(
     assert runtime.sysid_results["Living Room"]["thermal_mass"] == pytest.approx(1_250_000.0)
     sensor = runtime.hass_states()["sensor.heating_assistant_living_room_sysid_simulation"]
     assert sensor["attributes"]["thermal_mass"] == pytest.approx(1_250_000.0)
-    assert sensor["attributes"]["heater_scales"] == {"Living Heater": 1.1}
+    assert "heater_scales" not in sensor["attributes"]
 
 
 @pytest.mark.asyncio
@@ -249,7 +249,7 @@ async def test_store_then_update_estimation_keeps_live_model(tmp_path: Path) -> 
             "solar_scale": 0.9,
             "c_air_fraction": 0.07,
             "r_aw_fraction": 0.11,
-            "heater_scales": {"Living Heater": 1.05},
+            "heater_scales": {"Living Heater": 1.05},  # old key, ignored
         },
     )
     await runtime.apply_service(
@@ -266,14 +266,12 @@ async def test_store_then_update_estimation_keeps_live_model(tmp_path: Path) -> 
     assert room.c_air_fraction == pytest.approx(0.07)
     assert room.r_aw_fraction == pytest.approx(0.11)
     heater = next(s for s in runtime.control_engine.heat_sources if s.name == "Living Heater")
-    assert heater.power_scale == pytest.approx(1.05)
+    assert not hasattr(heater, "power_scale")
 
     filtered = runtime.hass_states()["sensor.heating_assistant_living_room_temperature_filtered"]
     assert filtered["attributes"]["thermal_mass"] == pytest.approx(1_400_000.0)
     assert filtered["attributes"]["r_external"] == pytest.approx(0.02)
-    assert runtime.controller_config()["current_heater_scales"]["Living Heater"][
-        "power_scale"
-    ] == pytest.approx(1.05)
+    assert "current_heater_scales" not in runtime.controller_config()
 
 
 @pytest.mark.asyncio
@@ -286,7 +284,6 @@ async def test_estimated_params_restored_on_runtime_restart(tmp_path: Path) -> N
             "room_name": "living_room",
             "thermal_mass": 2_200_000.0,
             "r_external": 0.03,
-            "heater_scales": {"Living Heater": 1.2},
         },
     )
 
@@ -295,7 +292,7 @@ async def test_estimated_params_restored_on_runtime_restart(tmp_path: Path) -> N
     assert room.thermal_mass == pytest.approx(2_200_000.0)
     assert room.r_external == pytest.approx(0.03)
     heater = next(s for s in restarted.control_engine.heat_sources if s.name == "Living Heater")
-    assert heater.power_scale == pytest.approx(1.2)
+    assert not hasattr(heater, "power_scale")
     filtered = restarted.hass_states()["sensor.heating_assistant_living_room_temperature_filtered"]
     assert filtered["attributes"]["thermal_mass"] == pytest.approx(2_200_000.0)
 
@@ -313,7 +310,6 @@ async def test_store_identified_parameters_updates_controller_config_history(tmp
             "r_external": 0.02,
             "source": "manual",
             "rmse": 0.12,
-            "heater_scales": {"Living Heater": 1.05},
         },
     )
 
@@ -322,7 +318,7 @@ async def test_store_identified_parameters_updates_controller_config_history(tmp
     assert config["parameter_history"][0]["rooms"]["living_room"]["thermal_mass"] == pytest.approx(
         1_400_000.0
     )
-    assert config["current_heater_scales"]["Living Heater"]["power_scale"] == pytest.approx(1.05)
+    assert "current_heater_scales" not in config
 
     await runtime.apply_service(
         "heating_assistant",

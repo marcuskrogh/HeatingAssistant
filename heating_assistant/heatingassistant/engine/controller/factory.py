@@ -29,7 +29,7 @@ class ControllerBuildConfig:
     longitude: float
     tracking_weight: float
     energy_weight: float
-    smoothing_weight: float
+    input_rate_of_movement_penalty: float
     soft_constraint_weight: float
     soft_constraint_linear_weight: float
     terminal_weight: float
@@ -62,6 +62,7 @@ class ControllerBuildConfig:
             CONF_NMPC_HORIZON_H,
             CONF_NMPC_MAX_COMPUTE_S,
             CONF_NMPC_PERIOD,
+            CONF_INPUT_RATE_OF_MOVEMENT_PENALTY,
             CONF_SMOOTHING_WEIGHT,
             CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT,
             CONF_SOFT_CONSTRAINT_WEIGHT,
@@ -72,6 +73,7 @@ class ControllerBuildConfig:
             DEFAULT_NMPC_FAST_SUBSTEPS,
             DEFAULT_NMPC_HORIZON_H,
             DEFAULT_NMPC_MAX_COMPUTE_S,
+            DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY,
             DEFAULT_NMPC_PERIOD,
             coerce_mpc_mode,
             coerce_nmpc_max_compute_s,
@@ -146,8 +148,22 @@ class ControllerBuildConfig:
             energy_weight=float(
                 ov.get(CONF_ENERGY_WEIGHT, coordinator._energy_weight)
             ),
-            smoothing_weight=float(
-                ov.get(CONF_SMOOTHING_WEIGHT, coordinator._smoothing_weight)
+            input_rate_of_movement_penalty=float(
+                ov.get(
+                    CONF_INPUT_RATE_OF_MOVEMENT_PENALTY,
+                    ov.get(
+                        CONF_SMOOTHING_WEIGHT,
+                        getattr(
+                            coordinator,
+                            "_input_rate_of_movement_penalty",
+                            getattr(
+                                coordinator,
+                                "_smoothing_weight",
+                                DEFAULT_INPUT_RATE_OF_MOVEMENT_PENALTY,
+                            ),
+                        ),
+                    ),
+                )
             ),
             soft_constraint_weight=float(
                 ov.get(
@@ -200,7 +216,7 @@ def build_mpc_controller(config: ControllerBuildConfig) -> HeatingMPCController:
         albedo=config.albedo,
         tracking_weight=config.tracking_weight,
         energy_weight=config.energy_weight,
-        smoothing_weight=config.smoothing_weight,
+        input_rate_of_movement_penalty=config.input_rate_of_movement_penalty,
         soft_constraint_weight=config.soft_constraint_weight,
         soft_constraint_linear_weight=config.soft_constraint_linear_weight,
         terminal_weight=config.terminal_weight,

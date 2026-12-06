@@ -11,8 +11,6 @@ from ..controller import HouseThermalSDE as HouseThermalSystem
 from .constants import (
     _C_AIR_HI,
     _C_AIR_LO,
-    _LOG_ALPHA_HI,
-    _LOG_ALPHA_LO,
     _LOG_MASS_HI,
     _LOG_MASS_LO,
     _LOG_R_HI,
@@ -72,7 +70,6 @@ def _pin_locked_params(
     theta_prior: np.ndarray,
     locked_params: Dict[str, Any],
     layout: _ThetaLayout,
-    identifiable_sources: List[int],
     identifiable_solar: List[int],
     identifiable_splits: List[int],
 ) -> None:
@@ -87,21 +84,7 @@ def _pin_locked_params(
             continue
 
         if param_key == "heater_scales":
-            for src_name, value in room_or_src_dict.items():
-                src_idx = next(
-                    (j for j, s in enumerate(est._sources)
-                     if s.name == src_name),
-                    None,
-                )
-                if src_idx is None or src_idx not in identifiable_sources:
-                    continue
-                k = identifiable_sources.index(src_idx)
-                log_val = math.log(max(float(value), 1e-3))
-                log_val = max(_LOG_ALPHA_LO, min(_LOG_ALPHA_HI, log_val))
-                idx = layout.idx_log_alpha[0] + k
-                bounds[idx] = (log_val, log_val)
-                theta_prior[idx] = log_val
-            continue
+            continue  # heaters are never scaled
 
         for room_name, value in room_or_src_dict.items():
             if room_name not in est._room_names:
@@ -189,7 +172,7 @@ def _physics_informed_theta(
 
     Only rooms with a well-conditioned fit and physically sensible
     (positive, in-bounds) ``C`` and ``g_ext`` adopt the data-driven
-    values; every other room — and the heater-scale / inter-room-R
+    values; every other room — and the inter-room-R
     blocks — keeps its prior.  Returns ``None`` when no room could be
     fit, so the caller simply falls back to the prior start.
 
@@ -285,61 +268,6 @@ def _physics_informed_theta(
         theta[n + i] = log_r
         theta[2 * n + i] = q_int
         any_fit = True
-
-    # Coarse heater-scale warm start from the same energy balance when
-    # the layout includes α and the source duty cycle varies.
-    if any_fit and layout.identifiable_sources:
-        a0, b0 = layout.idx_log_alpha
-        for k_la, s_idx in enumerate(layout.identifiable_sources):
-            src = est._sources[s_idx]
-            room_i = (
-                est._room_names.index(src.room)
-                if src.room in est._room_names else -1
-            )
-            if room_i < 0:
-                continue
-            C_i = math.exp(theta[room_i])
-            g_i = math.exp(-theta[n + room_i])
-            q_i = float(theta[2 * n + room_i])
-            alpha_samples: List[float] = []
-            for k in range(len(std_history) - 1):
-                rec = std_history[k]
-                rec_next = std_history[k + 1]
-                try:
-                    T_k = float(rec["ym"][room_i])
-                    T_next = float(rec_next["ym"][room_i])
-                    u_k = float(rec["u"][s_idx])
-                    d_k = np.asarray(rec["d"], dtype=float)
-                except (KeyError, TypeError, ValueError, IndexError):
-                    continue
-                if u_k < 0.08:
-                    continue
-                t_k = rec.get("t")
-                t_next = rec_next.get("t")
-                dt_step = (
-                    float(t_next) - float(t_k)
-                    if t_k is not None and t_next is not None
-                    else float(nominal_dt) if nominal_dt else est._dt
-                )
-                if dt_step <= 0:
-                    continue
-                T_out = float(d_k[0]) if d_k.size > 0 else 0.0
-                try:
-                    Q_rated = float(src.thermal_power(max(0.0, u_k), T_out))
-                except Exception:
-                    continue
-                if Q_rated < 1.0:
-                    continue
-                dTdt = (T_next - T_k) / dt_step
-                residual_q = C_i * dTdt - g_i * (T_out - T_k) - q_i
-                alpha_samples.append(residual_q / Q_rated)
-            if len(alpha_samples) >= 5:
-                alpha_med = float(np.median(alpha_samples))
-                if np.isfinite(alpha_med) and alpha_med > 0:
-                    log_a = float(
-                        np.clip(math.log(alpha_med), _LOG_ALPHA_LO, _LOG_ALPHA_HI)
-                    )
-                    theta[a0 + k_la] = log_a
 
     if not any_fit:
         return None

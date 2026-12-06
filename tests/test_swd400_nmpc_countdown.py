@@ -119,7 +119,9 @@ def test_nmpc_worker_does_not_restamp_last_nmpc_ts_on_reject(tmp_path: Path) -> 
     assert started.wait(timeout=2.0)
     thread = runtime._nmpc_thread
     assert thread is not None
-    thread.join(timeout=2.0)
+    # The worker publishes status after the fake solve. Under coverage that
+    # publish can take longer than a couple of seconds on CI.
+    thread.join(timeout=15.0)
     assert not thread.is_alive()
     assert runtime._last_nmpc_ts == pytest.approx(epoch)
     attrs = runtime.hass_states()["sensor.heating_assistant_mpc_performance"][

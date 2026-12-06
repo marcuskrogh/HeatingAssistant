@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 from collections.abc import Mapping, Sequence
 from typing import Any, Dict, List, Optional
 
@@ -102,35 +101,6 @@ def open_loop_t_wall_initial_dict(
             if name_s not in result and name_s in fast_estimated:
                 result[name_s] = float(fast_estimated[name_s])
     return result
-
-
-def effective_heater_scales(
-    data: Mapping[str, Any] | Any,
-    fallback_scales: Mapping[str, float] | None = None,
-) -> Dict[str, float]:
-    """Resolve heater power scales from explicit request data or fallback cache."""
-
-    values = _mapping_data(data)
-    ui_scales = values.get("heater_scales") or {}
-    if isinstance(ui_scales, Mapping) and ui_scales:
-        return {str(key): float(value) for key, value in ui_scales.items()}
-    return {str(key): float(value) for key, value in dict(fallback_scales or {}).items()}
-
-
-def patched_heat_sources(
-    heat_sources: Sequence[Any],
-    scales: Mapping[str, float] | None,
-) -> List[Any]:
-    """Return heat sources with scale overrides applied to shallow copies."""
-
-    if not scales:
-        return list(heat_sources)
-    patched = [copy.copy(source) for source in heat_sources]
-    for source in patched:
-        name = str(getattr(source, "name", ""))
-        if name in scales:
-            source.power_scale = float(scales[name])
-    return patched
 
 
 async def compute_open_loop_rmse_by_horizon(
@@ -247,12 +217,10 @@ def optimal_t_wall_for_window(
 
 __all__ = [
     "compute_open_loop_rmse_by_horizon",
-    "effective_heater_scales",
     "estimate_simulation_initial_state",
     "extract_sim_room_params",
     "inject_identified_t_wall_initial",
     "merge_per_room_into_sysid_results",
     "open_loop_t_wall_initial_dict",
     "optimal_t_wall_for_window",
-    "patched_heat_sources",
 ]

@@ -35,8 +35,7 @@ def _source_thermal_power(source: Any, u_frac: float, outdoor: float) -> float:
 
     Uses :meth:`HeatSource.configured_display_power`, the same entry as
     room-view totals. A half command is half of the configured capacity
-    and a full command is that capacity. Identified ``power_scale`` stays
-    in the plant model. This is not a cap on an already-scaled trace.
+    and a full command is that capacity (the plant uses the same model).
 
     If that entry is missing, a negative command on a cooling-capable
     source stays at 0 rather than ``−heating_capacity`` (SWD-459).

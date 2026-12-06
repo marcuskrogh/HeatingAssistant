@@ -96,6 +96,17 @@ For a roof window pitched towards the South at 30° from horizontal, use
 
 ---
 
+### Fitted Office and Erik's Room models (December 2026)
+
+On first start after this change, an Office or Erik's Room that still has the old placeholder (capacity 2.5 MJ/K, resistance 0.05 K/W) gets the one-node model fitted in Mirra; the code and the derivation are in `heatingassistant/engine/room_fits.py`. It runs once per room (marker `room_fit_migrations`), skips a room that was changed or already identified, and writes the previous values to the parameter history so the Tuning page can revert them.
+
+| Room | Capacity | Loss to outdoors | Other | Heater |
+|---|---:|---:|---|---|
+| Office | 8.0 MJ/K | 32.5 W/K | unexplained heat 511 W, solar 0 | 1300 W, scale 1.0 |
+| Erik's Room | 1.169 MJ/K | 7.15 W/K | 121.1 W/K to the Living Room, no solar, no gain | 1300 W, scale 0.806 |
+
+Erik's panel gives no heat below command 0.1 and 1300 (u - 0.1) / 0.9 W above it. The planner is linear in the command, so the scale 0.806 is the least-squares linear gain of that curve over the recorded commands; the actuation layer already idles the panel below 0.1. Erik's per-room penalties become 200 (input rate of movement), 250 and 100 (comfort band), 0 (setpoint). The plan length is the house horizon, not a per-room value.
+
 ## Automatic parameter estimation
 
 Open **Parameter estimation** in the Ingress panel, select a room, and run ML
@@ -163,12 +174,12 @@ every cycle.
 |-----------|-----------|---------|--------|
 | **Planner** | `mpc_mode` | `nmpc` | `linear` (QP, lower compute, linearisation error) or `nmpc` (nonlinear program, same sample grid) |
 | **Comfort offset** | `comfort_offset` | `2.0 °C` | Half-width of the soft comfort band around the setpoint |
-| **Tracking weight** | `tracking_weight` | `0` | Linear only — setpoint pull inside the band; `0` = band-only |
-| **Energy weight** | `energy_weight` | `0.01` | Linear only — penalises heater output |
+| **Setpoint deviation penalty** | `tracking_weight` | `0` | Linear planner only — quadratic penalty on the gap between room temperature and the setpoint, including inside the band; `0` = stay inside the band only. Per room; a room with no value uses the house number |
+| **Heater-effort penalty** | `energy_weight` | `0.01` | Linear planner only — penalises heater output. One house-wide number |
 | **Price sensitivity** | `energy_price_weight` | `1.0` | Scales electricity-price cost when a price sensor is configured |
-| **Output smoothing** | `smoothing_weight` | `0.1` | Penalises changing heater output step-to-step — raise to damp oscillations |
-| **Comfort-band penalty** | `soft_constraint_weight` | `10` | Penalty for leaving the comfort zone |
-| **Outside-band linear penalty** | `soft_constraint_linear_weight` | `0` | Linear-only extra comfort-band term (`0` = disabled) |
+| **Input rate of movement penalty** | `input_rate_of_movement_penalty` | `0.1` | Quadratic penalty on how much a heater command changes from one step to the next. Per room; a room with no value uses the house number. A stored `smoothing_weight` is copied to this key on startup |
+| **Comfort-band violation penalty** | `soft_constraint_weight` | `1000` | Quadratic penalty for leaving the comfort band. Per room; a room with no value uses the house number |
+| **Comfort-band violation linear penalty** | `soft_constraint_linear_weight` | `0` | Extra penalty that grows in proportion to how far the room is outside the band (`0` = off). The nonlinear planner does not use this term. Per room; a room with no value uses the house number |
 | **End-of-horizon weight** | `terminal_weight` | `100` | Linear only — end-of-plan tracking multiplier |
 | **Sample interval** | `update_interval` | `900 s` | How often heater commands are applied (both planners) |
 | **Look-ahead** | `horizon` / `nmpc_horizon_h` | `36 h` | How far the plan covers |
@@ -185,8 +196,10 @@ causes and fixes:
 overshoots then cuts off, repeating the cycle. Increase **Look-ahead** if you have
 shortened it below roughly 2 h.
 
-**Smoothing weight too low** — The controller can swing output between 0 and 1 each
-step. Increase `smoothing_weight` (try `0.5` → `1.0` → `2.0`).
+**Input rate of movement penalty too low** — The controller can swing a heater
+command between 0 and 1 each step. Increase `input_rate_of_movement_penalty`
+(try `0.5` → `1.0` → `2.0`). Set it on one room when only that room's heater
+should move more slowly.
 
 **Energy weight too high** — Minimum heating causes cool-down, then full-power bursts
 and overshoot. Reduce `energy_weight` (e.g. toward `0.005`).
@@ -201,8 +214,9 @@ manual values from the tables above.
    forecast tracks the oscillation, tune controller weights; if the forecast is
    smooth but the room oscillates, fix thermal parameters first.
 
-2. Increase `smoothing_weight` in steps (`0.5`, `1.0`, `2.0`). Allow one to two
-   hours per change.
+2. Increase `input_rate_of_movement_penalty` in steps (`0.5`, `1.0`, `2.0`).
+   Allow one to two hours per change. Use the room row on Tuning when only one
+   room should change.
 
 3. If needed, increase `horizon` (when it was shortened).
 
@@ -212,20 +226,20 @@ manual values from the tables above.
 
 ### Heat pump short-cycling
 
-Heat pumps suffer from rapid on/off commands. Increase `smoothing_weight` (starting
-around `0.5`) and ensure `horizon` is long enough that the planner does not need
-aggressive last-minute corrections.
+Heat pumps suffer from rapid on/off commands. Increase the input rate of movement
+penalty (starting around `0.5`) and ensure `horizon` is long enough that the planner
+does not need aggressive last-minute corrections.
 
 ### Quick reference
 
 | Symptom | Primary fix | Secondary fix |
 |---------|-------------|---------------|
 | MPC trajectory does not reach setpoint | ↑ `terminal_weight` (200 → 500) | ↑ `horizon` |
-| Oscillating temperature | ↑ `smoothing_weight` (0.5 → 2.0) | ↑ `horizon` |
+| Oscillating temperature | ↑ input rate of movement penalty (0.5 → 2.0) | ↑ `horizon` |
 | Heater runs at 100 % then cuts off | ↓ `energy_weight` | ↑ `horizon` |
 | Room never quite reaches setpoint | ↑ `terminal_weight` | ↓ `energy_weight` |
-| Heat pump compressor short-cycling | ↑ `smoothing_weight` | ↑ `horizon` |
-| Sluggish response | ↓ `energy_weight` or ↓ `smoothing_weight` | — |
+| Heat pump compressor short-cycling | ↑ input rate of movement penalty | ↑ `horizon` |
+| Sluggish response | ↓ `energy_weight` or ↓ input rate of movement penalty | — |
 | Slow drift despite smooth tracking | Correct `r_external` / `thermal_mass` | Re-estimate |
 
 ### Monitoring performance
@@ -237,3 +251,49 @@ Linear solves are typically a fraction of a second. Nonlinear often uses most
 of **Max compute time** (default 60 s) on a 15 min sample. If solves hit the cap
 every cycle, raise `nmpc_max_compute_s` on Tuning, or shorten look-ahead if CPU
 is constrained.
+
+## Heat pump minimum load and the Living Room fit (3 Dec 2026)
+
+**Minimum load.** Some heat pumps cannot switch off in heat mode: the lowest
+compressor speed still delivers heat. The heat-source setting
+`min_load_fraction` (m, 0 to 0.95, default 0 = unchanged behaviour) describes
+that. With the command u between 0 and 1 the unit delivers the share
+`m + (1 - m) u` of its full-load heat, and draws the same share of its full
+electric power:
+
+    heat   = (m + (1 - m) u) * electric_max * COP(outdoor temperature) * power_scale
+    power  = (m + (1 - m) u) * electric_max            (no outdoor-temperature term)
+
+`electric_max` is `max_power / cop_rated`, and the COP falls as it gets colder
+(Carnot ratio at a 35 degC supply). The setting applies whenever the pump is heating, including in `heat_cool` mode, so the living-room unit can keep heat-and-cool. In `cool` mode there is no heating and the setting is ignored. Both
+planners use it: the heat at command 0 is an offset in the model, the gain is
+the slope `(1 - m) * electric_max * COP`, and the outdoor-temperature forecast
+changes both over the planning horizon. The linear planner needs the
+`thermal_power(0)` offset to find the steady-state command; the energy term
+includes the draw at command 0. Actuation is unchanged: the unit's own
+controller decides compressor speed, and the planner's command still goes out as
+a setpoint offset.
+
+**Living Room one-node migration.** Mirra's fit (SWD-692, capacity fixed at
+200 MJ/K) is applied once, by the marker `living_room_one_node_2026-12-03`, to a
+Living Room still on the placeholder, the 26 September set or the November set,
+when its heat pump is in heat or heat-and-cool mode (the mode is left unchanged):
+
+| Quantity | Value |
+|---|---|
+| Thermal mass | 200 MJ/K (fixed; the data only fix ratios) |
+| Loss conductance | 42.11 W/K (`r_external` 0.02375 K/W) |
+| Heat fraction eta (`power_scale`) | 0.6851 |
+| Solar scale | 2.207 |
+| Internal gain | -944.4 W |
+| Pump | `min_load_fraction` 0.5, 3589 W rated heat and COP 8.5 at 15.7 degC (422 W electric at full load) |
+
+The per-room weights (200 / 250 / 100 / 0) are not touched. The previous active
+set, including the pump's earlier model, goes to the front of the parameter
+history, so **Revert** on the Tuning page brings back the room and the pump. A
+room someone has changed since is left alone and marked done.
+
+Caveats: the capacity is not identified, so the room responds very slowly
+(time constant about 1300 h); the negative internal gain and the solar scale
+above 1 compensate each other and the heat fraction, and are not physical
+values. Against held-out data the model improves on persistence by about 1 %.
