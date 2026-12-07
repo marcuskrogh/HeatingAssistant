@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.8
+
+- A room can run a step test from Home Assistant (`heating_assistant.start_step_test` and `stop_step_test`). You set a start, a hard end, and blocks that are either a temperature offset or an absolute setpoint, plus a duration. The offset is taken once from the heater's own room-temperature reading and that same target is written again every five minutes, so a later reading does not move the setpoint. If the heater is unavailable, the schedule stays on the clock and writing resumes when it returns. The room returns to normal control at the hard end, when you stop the test, if the heater stays unavailable for 30 minutes, or if a room temperature sensor leaves 17–26 °C. Samples and a metadata file are written under `/config/heating_assistant/experiments/<room>/`. Restart Home Assistant Core once after this update so the new actions and the step-test sensor load.
+
 # 2026.12.7
 
 - Each forecast step now includes the planned delivered heat (`delivered_thermal_power_W`), in addition to the heat limits, electrical power and coefficient of performance already published in 2026.12.5 (PR #736).

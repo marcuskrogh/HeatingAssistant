@@ -16,6 +16,20 @@
       "already_configured": "This Heating Assistant App instance is already configured."
     }
   },
+  "services": {
+    "start_step_test": {
+      "name": "Start step test",
+      "description": "Run a heating step test for one room. The offset is measured once from the heater's own room-temperature reading and written again every five minutes."
+    },
+    "stop_step_test": {
+      "name": "Stop step test",
+      "description": "Abort the step test for one room and return that room to normal control."
+    },
+    "export_step_test": {
+      "name": "Export step test",
+      "description": "Return the path of the step-test data file for one room."
+    }
+  },
   "issues": {
     "restart_required": {
       "title": "Restart required",
