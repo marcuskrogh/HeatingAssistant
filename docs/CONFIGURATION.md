@@ -73,6 +73,15 @@ pre-heats into comfort periods. Frost protection applies when configured.
 | System parameters | History retention, control-related defaults |
 | Display & plots | Plot windows used by the panel charts |
 
+## Step test
+
+A step test is not a schedule. It is a timed series of heater setpoints for
+one room, started from Home Assistant with `heating_assistant.start_step_test`.
+While it runs, normal planning for that room publishes no heater command.
+Samples are stored under `/config/heating_assistant/experiments/`. See
+[Step test](STEP-TEST.md) for the service calls, the safety stops, and the
+file layout.
+
 ## Related
 
 - [Tuning](TUNING.md) — thermal parameters and MPC weights

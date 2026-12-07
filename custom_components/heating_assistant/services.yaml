@@ -1,0 +1,133 @@
+start_step_test:
+  name: Start step test
+  description: >-
+    Run a heating step test for one room. Normal planning for that room
+    publishes no heater commands until the hard end, until you stop the test,
+    or until a safety stop. An offset is measured once from the heater's own
+    room-temperature reading. That target is written again on the reapply
+    interval (default 5 minutes). It is not recalculated from a later reading.
+  fields:
+    room:
+      name: Room
+      description: Room name as shown in Heating Assistant, for example Living Room.
+      required: true
+      example: Living Room
+      selector:
+        text:
+    start:
+      name: Start
+      description: >-
+        ISO-8601 start time with a timezone offset. Omit to start immediately.
+      example: "2026-12-07T21:00:00+01:00"
+      selector:
+        text:
+    end:
+      name: Hard end
+      description: >-
+        ISO-8601 time with a timezone offset. The room returns to normal
+        control at this time even if a block is still running.
+      required: true
+      example: "2026-12-08T07:00:00+01:00"
+      selector:
+        text:
+    blocks:
+      name: Blocks
+      description: >-
+        Ordered list. Each block has duration (HH:MM:SS or seconds) and either
+        offset_k (kelvin) or setpoint_c (degrees Celsius).
+      required: true
+      example: '[{"offset_k": 0, "duration": "03:00:00"}]'
+    reapply_s:
+      name: Reapply interval
+      description: Seconds between repeated writes of the same target. Default 300.
+      selector:
+        number:
+          min: 30
+          max: 3600
+          step: 30
+          unit_of_measurement: s
+          mode: box
+    unavailable_limit_s:
+      name: Unavailable limit
+      description: >-
+        Abort and restore normal control if the heater stays unavailable
+        longer than this. Default 1800 seconds (30 minutes).
+      selector:
+        number:
+          min: 60
+          max: 86400
+          step: 60
+          unit_of_measurement: s
+          mode: box
+    min_temp_c:
+      name: Minimum room temperature
+      description: Abort if a room temperature sensor reads below this. Default 17 °C.
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    max_temp_c:
+      name: Maximum room temperature
+      description: Abort if a room temperature sensor reads above this. Default 26 °C.
+      selector:
+        number:
+          min: 10
+          max: 35
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    power_entity:
+      name: Electrical power sensor
+      description: Optional sensor of the heater's electrical power. Kilowatts are stored as watts.
+      example: sensor.living_room_heatpump_powerpv
+      selector:
+        text:
+    energy_entity:
+      name: Energy counter
+      description: >-
+        Optional energy counter in kilowatt-hours. Defaults to the configured
+        heat pump energy sensor, or sensor.heat_pump_energi.
+      example: sensor.heat_pump_energi
+      selector:
+        text:
+    hvac_mode:
+      name: Heater mode
+      description: >-
+        Optional mode to send with the setpoint (heat, cool, heat_cool, auto,
+        dry). Omit to keep the heater's current mode.
+      selector:
+        select:
+          options:
+            - heat
+            - cool
+            - heat_cool
+            - auto
+            - dry
+
+stop_step_test:
+  name: Stop step test
+  description: >-
+    Abort the step test for one room and return that room to normal control.
+  fields:
+    room:
+      name: Room
+      required: true
+      example: Living Room
+      selector:
+        text:
+
+export_step_test:
+  name: Export step test
+  description: >-
+    Return the data file path for a room's step test. The file is already
+    under the Home Assistant config directory.
+  fields:
+    room:
+      name: Room
+      required: true
+      example: Living Room
+      selector:
+        text:

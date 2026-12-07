@@ -88,6 +88,7 @@ from heatingassistant.mqtt.topics import (
     entities as entities_topic,
     parse_tag_topic,
     status as status_topic,
+    step_test_cmd,
     tag_in,
     tag_out,
 )
@@ -105,6 +106,7 @@ from heatingassistant.app.runtime_nmpc import NmpcMixin
 from heatingassistant.app.runtime_states import HassStatesMixin
 from heatingassistant.app.runtime_ticker import TickerMixin
 from heatingassistant.app.runtime_wiring import WiringMixin
+from heatingassistant.app.step_test_runtime import StepTestMixin
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,7 @@ class HeatingRuntime(
     HassStatesMixin,
     WiringMixin,
     HistoryMixin,
+    StepTestMixin,
 ):
     """Owns App state and MQTT-facing contract data."""
 
@@ -322,6 +325,7 @@ class HeatingRuntime(
         self._init_control_log()
         self._restore_durable_history(plot_hours=plot_hours)
         self._recompute_room_temperatures()
+        self._init_step_tests()
         self._record_history_samples(force=True)
 
     async def start(self) -> None:
@@ -346,6 +350,12 @@ class HeatingRuntime(
                 self._handle_entities_catalog_message,
             )
         )
+        self._subscriptions.append(
+            self.bus.subscribe(
+                step_test_cmd(self.instance_id),
+                self._handle_step_test_command,
+            )
+        )
         # Replay retained catalog for in-memory bus / late subscribers.
         replay = getattr(self.bus, "replay_retained", None)
         if callable(replay):
@@ -362,6 +372,12 @@ class HeatingRuntime(
         # The ticker also samples. Starting it before the startup sample
         # writes a second tick row with the same timestamp.
         self._start_background_ticker()
+        if self.step_tests.has_pending():
+            self._start_step_test_worker()
+            try:
+                await self._step_test_tick()
+            except Exception:
+                _logger.exception("Step test resume failed during runtime start")
 
     async def _on_mqtt_connected(self) -> None:
         """Republish retained metadata after (re)connect.
@@ -522,10 +538,15 @@ class HeatingRuntime(
             _logger.exception(
                 "Failed to tombstone leftover MQTT Update discovery; will retry on connect"
             )
+        try:
+            await self._publish_step_test_status()
+        except Exception:
+            _logger.exception("Failed to publish step-test status; will retry on connect")
 
     async def stop(self) -> None:
         """Unsubscribe from MQTT topics and stop background workers."""
 
+        self._stop_step_test_worker()
         self._ticker_stop.set()
         if self._ticker_thread is not None:
             self._ticker_thread.join(timeout=2)
@@ -602,25 +623,33 @@ class HeatingRuntime(
         tag. The planner, model, and estimator are not consulted here.
         """
 
-        for tag, value in sorted(self.actuator_outputs.items()):
-            if self._output_tag_is_watch_only(tag):
-                if tag not in self._watch_only_retained_cleared:
-                    await self.bus.publish(
-                        tag_out(self.instance_id, tag),
-                        "",
-                        qos=DEFAULT_QOS,
-                        retain=True,
-                    )
-                    self._watch_only_retained_cleared.add(tag)
-                continue
-            self._watch_only_retained_cleared.discard(tag)
-            command = self._actuator_write_value(tag, float(value))
-            await self.bus.publish(
-                tag_out(self.instance_id, tag),
-                MqttTagPayload(value=command, status="GOOD").encode(),
-                qos=DEFAULT_QOS,
-                retain=True,
-            )
+        # Held across each publish so a step-test write cannot land between
+        # the ownership check and the planner publish.
+        with self.step_tests.lock:
+            owned = self.step_tests.held_output_tags()
+            for tag, value in sorted(self.actuator_outputs.items()):
+                # A running step test owns this tag. Do not clear the retained
+                # command and do not publish the planner output over it.
+                if tag in owned:
+                    continue
+                if self._output_tag_is_watch_only(tag):
+                    if tag not in self._watch_only_retained_cleared:
+                        await self.bus.publish(
+                            tag_out(self.instance_id, tag),
+                            "",
+                            qos=DEFAULT_QOS,
+                            retain=True,
+                        )
+                        self._watch_only_retained_cleared.add(tag)
+                    continue
+                self._watch_only_retained_cleared.discard(tag)
+                command = self._actuator_write_value(tag, float(value))
+                await self.bus.publish(
+                    tag_out(self.instance_id, tag),
+                    MqttTagPayload(value=command, status="GOOD").encode(),
+                    qos=DEFAULT_QOS,
+                    retain=True,
+                )
 
     async def _best_effort_mqtt(self, coro: Any, what: str) -> None:
         """Run an MQTT side-effect without failing the HTTP/config path."""
@@ -1117,6 +1146,14 @@ class HeatingRuntime(
             }.get(service)
             if sysid_handler is not None:
                 return await sysid_handler(self, payload)
+            if service in {"start_step_test", "stop_step_test", "export_step_test", "step_test_status"}:
+                action = {
+                    "start_step_test": "start",
+                    "stop_step_test": "stop",
+                    "export_step_test": "export",
+                    "step_test_status": "status",
+                }[service]
+                return await self._run_step_test_command({**payload, "action": action})
             # Mutating sysid/experiment services are accepted as no-ops until the
             # App runtime owns those stores.
             return {"accepted": True, "domain": domain, "service": service}
@@ -1435,7 +1472,7 @@ class HeatingRuntime(
         traj_steps = max(n_pred, target_steps, 1) + 1  # cover now + futures
         trajectory = self._build_control_trajectory(n_steps=traj_steps, dt_seconds=dt)
         return build_app_forecast_payload(
-            rooms=self._rooms(),
+            rooms=self._rooms_for_forecast(),
             room_temperatures=self.room_temperatures,
             outdoor_temp=outdoor_temp,
             energy_price=energy_price,
