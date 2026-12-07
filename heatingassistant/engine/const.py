@@ -143,6 +143,8 @@ CONF_SOURCE_DATASHEET_KEYS = (
     "cop_aux_power",  # fixed electrical loss W (fans, controls, inverter)
     "min_heat",  # minimum modulating heat W; the unit cycles below it
     "cycling_degradation",  # EN 14825 Cd below min_heat
+    "command_share_zero",  # measured actuation: share of max electrical power drawn at command 0
+    "command_share_full",  # measured actuation: share of max electrical power drawn at command 1
 )
 CONF_SOURCE_ELEC_TEMP_COEFF = "elec_temp_coeff"  # heat pump: electrical draw change per K below cop_temp_ref, 1/K (0 = flat)
 CONF_SOURCE_MIN_LOAD_FRACTION = "min_load_fraction"  # heat pump in heat mode: share of full-load heat (and electric power) at command 0, 0–0.95

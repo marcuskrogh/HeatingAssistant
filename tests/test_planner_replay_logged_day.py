@@ -126,9 +126,13 @@ def _replay(day, pump, c, dt: float = 3600.0) -> np.ndarray:
 def test_planner_uses_the_proposed_set() -> None:
     pump, c = _planner()
     assert pump.uses_datasheet
-    assert pump.heating_capacity(7.0) == 6300.0
+    # The unit is rated 6.3 kW at 7 C (datasheet), but the setpoint-offset actuation
+    # reaches 0.233 of its maximum electrical power at 7 C: about 2.2 kW of heat.
+    assert pump._ds.q_max(7.0) == 6300.0
+    assert 2000.0 < pump.heating_capacity(7.0) < 2500.0
+    assert pump.measured_actuation
     assert np.isclose(1.0 / c["inv_c"], LIVING_DATASHEET_ROOM["thermal_mass"])
-    assert np.isclose(c["a_out"] / c["inv_c"], 129.14, rtol=1e-6)
+    assert np.isclose(c["a_out"] / c["inv_c"], 126.8, rtol=1e-6)
     assert np.isclose(c["b_sol"] / c["inv_c"], 1.0)
     assert np.isclose(c["q_internal"] / c["inv_c"], 600.0)
 

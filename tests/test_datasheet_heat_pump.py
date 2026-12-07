@@ -196,3 +196,110 @@ def test_planner_runs_on_datasheet_pump() -> None:
     sde = engine._controller._control_system
     j = sde._unfiltered_dfdu(pump, 0, 0.3, 2.0)
     assert j == pytest.approx(pump.heat_slope(0.3, 2.0) / sde._C_cap[0])
+
+
+# -- measured actuation (step test 6-7 Dec 2026 plus the 8 Nov-4 Dec meter) -----
+
+S0, S1, K_T = 0.129, 0.233, 0.096
+
+
+def _measured_pump() -> HeatPump:
+    ds = dict(DATASHEET, command_share_zero=S0, command_share_full=S1)
+    return HeatPump(
+        "Living Room Heater", "Living Room", max_power=6300.0, cop_rated=5.52,
+        cop_temp_ref=7.0, hvac_mode="heat_cool", cooling_cop=2.9,
+        elec_temp_coeff=K_T, datasheet=ds,
+    )
+
+
+def test_literal_map_unchanged_without_share_keys() -> None:
+    p = _pump()
+    assert not p.measured_actuation
+    pmax = p.electrical_max(5.0)
+    assert p.electrical_power(0.4, 5.0) == pytest.approx(0.4 * pmax)
+    assert p.electrical_power(0.0, 5.0) == 0.0
+    assert p.target_temperature(0.5, 26.0) == pytest.approx(27.5)  # sigmoid: command 0.5 is +1.5 K
+    assert p.target_temperature(0.159, 26.0) == pytest.approx(27.0, abs=0.01)  # sigmoid, not linear
+
+
+def test_measured_map_floor_full_command_and_cold_weather() -> None:
+    p = _measured_pump()
+    assert p.measured_actuation
+    p7 = p.electrical_max(7.0)
+    assert p.electrical_power(0.0, 7.0) == pytest.approx(S0 * p7)
+    assert p.electrical_power(1.0, 7.0) == pytest.approx(S1 * p7)
+    # Step test at 5 C: about 260 W at 0 K, about 470 W at +3 K.
+    assert 230.0 < p.electrical_power(0.0, 5.0) < 290.0
+    assert 440.0 < p.electrical_power(1.0, 5.0) < 500.0
+    # Colder outside: more power at the same command (9.6 % per K), never above the rated maximum.
+    assert p.electrical_power(0.5, -5.0) > p.electrical_power(0.5, 5.0) > p.electrical_power(0.5, 10.0)
+    for t_out in (-25.0, -15.0, -10.0, 0.0, 7.0, 15.0):
+        for u in (0.0, 0.5, 1.0):
+            assert p.electrical_power(u, t_out) <= p.electrical_max(t_out) + 1e-9
+
+
+def test_measured_map_heat_is_physical() -> None:
+    p = _measured_pump()
+    ref = _model(24.0)
+    for t_out in (-10.0, 0.0, 5.0, 10.0):
+        heats = [p.thermal_power(u, t_out) for u in np.linspace(0.0, 1.0, 11)]
+        assert all(b >= a for a, b in zip(heats, heats[1:]))
+        assert heats[0] > 0.0  # the floor still heats
+        assert heats[-1] == pytest.approx(p.heating_capacity(t_out), rel=1e-9)
+        assert heats[-1] <= ref.q_max(t_out) * (1.0 + 1e-9)  # never above the rated maximum
+        # COP at every mapped operating point stays inside the datasheet band for this unit.
+        for u in (0.0, 0.5, 1.0):
+            cop = p.thermal_power(u, t_out) / p.electrical_power(u, t_out)
+            assert 3.0 < cop < 6.2
+    # At 5 C: 1.0 to 1.6 kW at 0 K, 2.1 to 2.7 kW at +3 K; at 7 C the +3 K heat is below the 6.3 kW rating.
+    assert 1000.0 < p.thermal_power(0.0, 5.0) < 1600.0
+    assert 2100.0 < p.thermal_power(1.0, 5.0) < 2700.0
+    assert p.heating_capacity(7.0) < 0.5 * ref.q_max(7.0)
+    # Cold enough: the actuator reaches the unit's own limit.
+    assert p.heating_capacity(-15.0) == pytest.approx(ref.q_max(-15.0), rel=1e-6)
+
+
+def test_measured_map_inverse_slope_and_electric_affine() -> None:
+    p = _measured_pump()
+    for t_out in (-5.0, 5.0):
+        for u in (0.05, 0.3, 0.8):
+            q = p.thermal_power(u, t_out)
+            assert p.command_for_heat(q, t_out) == pytest.approx(u, abs=1e-6)
+            h = 1e-5
+            num = (p.thermal_power(u + h, t_out) - p.thermal_power(u - h, t_out)) / (2 * h)
+            assert p.heat_slope(u, t_out) == pytest.approx(num, rel=1e-4)
+        assert p.command_for_heat(10.0, t_out) == 0.0
+        assert p.command_for_heat(1e6, t_out) == 1.0
+    # Planner energy code reads P = f(T) (offset + per_unit u) wherever the rated cap is not hit.
+    f = p.elec_temp_factor(2.0)
+    for u in (0.0, 0.4, 1.0):
+        assert p.electrical_power(u, 2.0) == pytest.approx(
+            f * (p.elec_offset_heat + p.elec_per_unit_heat * u), rel=1e-9
+        )
+
+
+def test_measured_actuation_offset_is_linear_and_round_trips() -> None:
+    p = _measured_pump()
+    assert p.target_temperature(0.0, 26.0) == 26.0
+    assert p.target_temperature(1.0, 26.0) == pytest.approx(29.0)  # delta_sat = 3 K
+    assert p.target_temperature(1.0 / 3.0, 26.0) == pytest.approx(27.0)  # +1 K
+    for u in (0.1, 0.4, 0.9):
+        off = p.target_temperature(u, 24.0) - 24.0
+        assert p.fraction_from_setpoint_offset(off) == pytest.approx(u, abs=1e-9)
+    assert p.target_temperature(-0.5, 26.0) < 26.0  # cooling keeps the sigmoid map
+
+
+def test_measured_keys_survive_snapshot_revert_and_config() -> None:
+    p = _measured_pump()
+    snap = _source_snapshot([p])
+    assert snap[p.name]["heat_pump"]["datasheet"]["command_share_zero"] == pytest.approx(S0)
+    assert snap[p.name]["heat_pump"]["datasheet"]["command_share_full"] == pytest.approx(S1)
+    assert snap[p.name]["heat_pump"]["elec_temp_coeff"] == pytest.approx(K_T)
+    other = HeatPump(p.name, p.room, max_power=2340.4, cop_rated=5.859)
+    _apply_heat_pump_models([other], snap)
+    assert other.measured_actuation
+    assert other.electrical_power(0.0, 5.0) == pytest.approx(p.electrical_power(0.0, 5.0))
+    cfg = _datasheet_cfg(dict(DATASHEET, command_share_zero=S0, command_share_full=S1))
+    assert cfg["command_share_zero"] == pytest.approx(S0)
+    bad = _pump(command_share_zero=0.5, command_share_full=0.3)  # invalid: leaves the literal map
+    assert not bad.measured_actuation

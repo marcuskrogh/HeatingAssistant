@@ -1,0 +1,950 @@
+{
+ "entity_id": "sensor.eriks_room_tempandhum_temppv",
+ "period": {
+  "start": "2026-12-06T21:00:00+01:00",
+  "end": "2026-12-07T03:15:23.945581+00:00"
+ },
+ "states": [
+  {
+   "state": "22.67",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:00:00+01:00",
+   "last_changed": "2026-12-06T21:00:00+01:00"
+  },
+  {
+   "state": "22.79",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:04:20.661597+01:00",
+   "last_changed": "2026-12-06T21:04:20.661597+01:00"
+  },
+  {
+   "state": "22.83",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:09:13.666712+01:00",
+   "last_changed": "2026-12-06T21:09:13.666712+01:00"
+  },
+  {
+   "state": "22.87",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:14:06.683397+01:00",
+   "last_changed": "2026-12-06T21:14:06.683397+01:00"
+  },
+  {
+   "state": "22.84",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:23:52.691282+01:00",
+   "last_changed": "2026-12-06T21:23:52.691282+01:00"
+  },
+  {
+   "state": "22.8",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:28:45.699132+01:00",
+   "last_changed": "2026-12-06T21:28:45.699132+01:00"
+  },
+  {
+   "state": "22.73",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:33:38.705374+01:00",
+   "last_changed": "2026-12-06T21:33:38.705374+01:00"
+  },
+  {
+   "state": "22.67",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:38:31.714317+01:00",
+   "last_changed": "2026-12-06T21:38:31.714317+01:00"
+  },
+  {
+   "state": "22.61",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:43:24.726487+01:00",
+   "last_changed": "2026-12-06T21:43:24.726487+01:00"
+  },
+  {
+   "state": "22.56",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:48:17.724591+01:00",
+   "last_changed": "2026-12-06T21:48:17.724591+01:00"
+  },
+  {
+   "state": "22.51",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:53:10.733055+01:00",
+   "last_changed": "2026-12-06T21:53:10.733055+01:00"
+  },
+  {
+   "state": "22.47",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T21:58:03.737464+01:00",
+   "last_changed": "2026-12-06T21:58:03.737464+01:00"
+  },
+  {
+   "state": "22.43",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:02:56.736369+01:00",
+   "last_changed": "2026-12-06T22:02:56.736369+01:00"
+  },
+  {
+   "state": "22.4",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:07:49.755010+01:00",
+   "last_changed": "2026-12-06T22:07:49.755010+01:00"
+  },
+  {
+   "state": "22.36",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:12:42.759960+01:00",
+   "last_changed": "2026-12-06T22:12:42.759960+01:00"
+  },
+  {
+   "state": "22.33",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:17:35.765997+01:00",
+   "last_changed": "2026-12-06T22:17:35.765997+01:00"
+  },
+  {
+   "state": "22.32",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:22:28.772611+01:00",
+   "last_changed": "2026-12-06T22:22:28.772611+01:00"
+  },
+  {
+   "state": "22.34",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:27:21.779923+01:00",
+   "last_changed": "2026-12-06T22:27:21.779923+01:00"
+  },
+  {
+   "state": "22.42",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:37:07.797828+01:00",
+   "last_changed": "2026-12-06T22:37:07.797828+01:00"
+  },
+  {
+   "state": "22.49",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:42:00.797407+01:00",
+   "last_changed": "2026-12-06T22:42:00.797407+01:00"
+  },
+  {
+   "state": "22.57",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:46:53.805392+01:00",
+   "last_changed": "2026-12-06T22:46:53.805392+01:00"
+  },
+  {
+   "state": "22.63",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:51:46.804864+01:00",
+   "last_changed": "2026-12-06T22:51:46.804864+01:00"
+  },
+  {
+   "state": "22.69",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T22:56:39.817637+01:00",
+   "last_changed": "2026-12-06T22:56:39.817637+01:00"
+  },
+  {
+   "state": "22.74",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:01:32.833104+01:00",
+   "last_changed": "2026-12-06T23:01:32.833104+01:00"
+  },
+  {
+   "state": "22.79",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:06:25.836198+01:00",
+   "last_changed": "2026-12-06T23:06:25.836198+01:00"
+  },
+  {
+   "state": "22.96",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:11:18.841708+01:00",
+   "last_changed": "2026-12-06T23:11:18.841708+01:00"
+  },
+  {
+   "state": "23.15",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:16:11.849683+01:00",
+   "last_changed": "2026-12-06T23:16:11.849683+01:00"
+  },
+  {
+   "state": "23.27",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:21:04.855321+01:00",
+   "last_changed": "2026-12-06T23:21:04.855321+01:00"
+  },
+  {
+   "state": "23.31",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:25:57.863399+01:00",
+   "last_changed": "2026-12-06T23:25:57.863399+01:00"
+  },
+  {
+   "state": "23.27",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:30:50.871689+01:00",
+   "last_changed": "2026-12-06T23:30:50.871689+01:00"
+  },
+  {
+   "state": "23.16",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:35:43.877811+01:00",
+   "last_changed": "2026-12-06T23:35:43.877811+01:00"
+  },
+  {
+   "state": "23.08",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:40:36.876096+01:00",
+   "last_changed": "2026-12-06T23:40:36.876096+01:00"
+  },
+  {
+   "state": "23.01",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:45:29.880989+01:00",
+   "last_changed": "2026-12-06T23:45:29.880989+01:00"
+  },
+  {
+   "state": "22.95",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:50:22.882065+01:00",
+   "last_changed": "2026-12-06T23:50:22.882065+01:00"
+  },
+  {
+   "state": "22.91",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-06T23:55:15.884619+01:00",
+   "last_changed": "2026-12-06T23:55:15.884619+01:00"
+  },
+  {
+   "state": "22.85",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:00:08.896776+01:00",
+   "last_changed": "2026-12-07T00:00:08.896776+01:00"
+  },
+  {
+   "state": "22.82",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:05:01.904144+01:00",
+   "last_changed": "2026-12-07T00:05:01.904144+01:00"
+  },
+  {
+   "state": "22.76",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:09:54.918209+01:00",
+   "last_changed": "2026-12-07T00:09:54.918209+01:00"
+  },
+  {
+   "state": "22.74",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:14:47.915596+01:00",
+   "last_changed": "2026-12-07T00:14:47.915596+01:00"
+  },
+  {
+   "state": "22.71",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:19:40.924306+01:00",
+   "last_changed": "2026-12-07T00:19:40.924306+01:00"
+  },
+  {
+   "state": "22.68",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:24:33.929113+01:00",
+   "last_changed": "2026-12-07T00:24:33.929113+01:00"
+  },
+  {
+   "state": "22.64",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:29:26.931536+01:00",
+   "last_changed": "2026-12-07T00:29:26.931536+01:00"
+  },
+  {
+   "state": "22.6",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:34:19.944181+01:00",
+   "last_changed": "2026-12-07T00:34:19.944181+01:00"
+  },
+  {
+   "state": "22.58",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:39:12.954166+01:00",
+   "last_changed": "2026-12-07T00:39:12.954166+01:00"
+  },
+  {
+   "state": "22.55",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:44:05.959933+01:00",
+   "last_changed": "2026-12-07T00:44:05.959933+01:00"
+  },
+  {
+   "state": "22.52",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:48:58.965366+01:00",
+   "last_changed": "2026-12-07T00:48:58.965366+01:00"
+  },
+  {
+   "state": "22.49",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:53:51.972543+01:00",
+   "last_changed": "2026-12-07T00:53:51.972543+01:00"
+  },
+  {
+   "state": "22.47",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T00:58:44.975657+01:00",
+   "last_changed": "2026-12-07T00:58:44.975657+01:00"
+  },
+  {
+   "state": "22.45",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:03:37.987680+01:00",
+   "last_changed": "2026-12-07T01:03:37.987680+01:00"
+  },
+  {
+   "state": "22.46",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:13:24.004291+01:00",
+   "last_changed": "2026-12-07T01:13:24.004291+01:00"
+  },
+  {
+   "state": "22.47",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:18:17.018869+01:00",
+   "last_changed": "2026-12-07T01:18:17.018869+01:00"
+  },
+  {
+   "state": "22.5",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:28:03.034296+01:00",
+   "last_changed": "2026-12-07T01:28:03.034296+01:00"
+  },
+  {
+   "state": "22.55",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:32:56.043216+01:00",
+   "last_changed": "2026-12-07T01:32:56.043216+01:00"
+  },
+  {
+   "state": "22.59",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:37:49.049170+01:00",
+   "last_changed": "2026-12-07T01:37:49.049170+01:00"
+  },
+  {
+   "state": "22.64",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:42:42.056624+01:00",
+   "last_changed": "2026-12-07T01:42:42.056624+01:00"
+  },
+  {
+   "state": "22.71",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:47:35.065521+01:00",
+   "last_changed": "2026-12-07T01:47:35.065521+01:00"
+  },
+  {
+   "state": "22.76",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:52:28.069420+01:00",
+   "last_changed": "2026-12-07T01:52:28.069420+01:00"
+  },
+  {
+   "state": "22.82",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T01:57:21.079587+01:00",
+   "last_changed": "2026-12-07T01:57:21.079587+01:00"
+  },
+  {
+   "state": "22.88",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:02:14.087385+01:00",
+   "last_changed": "2026-12-07T02:02:14.087385+01:00"
+  },
+  {
+   "state": "22.92",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:07:07.095883+01:00",
+   "last_changed": "2026-12-07T02:07:07.095883+01:00"
+  },
+  {
+   "state": "22.96",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:12:00.100414+01:00",
+   "last_changed": "2026-12-07T02:12:00.100414+01:00"
+  },
+  {
+   "state": "22.99",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:16:53.104343+01:00",
+   "last_changed": "2026-12-07T02:16:53.104343+01:00"
+  },
+  {
+   "state": "23.03",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:21:46.108666+01:00",
+   "last_changed": "2026-12-07T02:21:46.108666+01:00"
+  },
+  {
+   "state": "23.17",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:26:39.113864+01:00",
+   "last_changed": "2026-12-07T02:26:39.113864+01:00"
+  },
+  {
+   "state": "23.27",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:31:32.115885+01:00",
+   "last_changed": "2026-12-07T02:31:32.115885+01:00"
+  },
+  {
+   "state": "23.32",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:36:25.119724+01:00",
+   "last_changed": "2026-12-07T02:36:25.119724+01:00"
+  },
+  {
+   "state": "23.33",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:41:18.126635+01:00",
+   "last_changed": "2026-12-07T02:41:18.126635+01:00"
+  },
+  {
+   "state": "23.27",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:46:11.128675+01:00",
+   "last_changed": "2026-12-07T02:46:11.128675+01:00"
+  },
+  {
+   "state": "23.19",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:51:04.130136+01:00",
+   "last_changed": "2026-12-07T02:51:04.130136+01:00"
+  },
+  {
+   "state": "23.12",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T02:55:57.136678+01:00",
+   "last_changed": "2026-12-07T02:55:57.136678+01:00"
+  },
+  {
+   "state": "23.07",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:00:50.148972+01:00",
+   "last_changed": "2026-12-07T03:00:50.148972+01:00"
+  },
+  {
+   "state": "23.03",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:05:43.154380+01:00",
+   "last_changed": "2026-12-07T03:05:43.154380+01:00"
+  },
+  {
+   "state": "22.98",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:10:36.157573+01:00",
+   "last_changed": "2026-12-07T03:10:36.157573+01:00"
+  },
+  {
+   "state": "22.93",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:15:29.162130+01:00",
+   "last_changed": "2026-12-07T03:15:29.162130+01:00"
+  },
+  {
+   "state": "22.89",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:20:22.170724+01:00",
+   "last_changed": "2026-12-07T03:20:22.170724+01:00"
+  },
+  {
+   "state": "22.85",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:25:15.173615+01:00",
+   "last_changed": "2026-12-07T03:25:15.173615+01:00"
+  },
+  {
+   "state": "22.82",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:30:08.186759+01:00",
+   "last_changed": "2026-12-07T03:30:08.186759+01:00"
+  },
+  {
+   "state": "22.77",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:35:01.181520+01:00",
+   "last_changed": "2026-12-07T03:35:01.181520+01:00"
+  },
+  {
+   "state": "22.73",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:39:54.187785+01:00",
+   "last_changed": "2026-12-07T03:39:54.187785+01:00"
+  },
+  {
+   "state": "22.69",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:44:47.191778+01:00",
+   "last_changed": "2026-12-07T03:44:47.191778+01:00"
+  },
+  {
+   "state": "22.7",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:54:33.203402+01:00",
+   "last_changed": "2026-12-07T03:54:33.203402+01:00"
+  },
+  {
+   "state": "22.72",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T03:59:26.206662+01:00",
+   "last_changed": "2026-12-07T03:59:26.206662+01:00"
+  },
+  {
+   "state": "22.74",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T04:04:19.214471+01:00",
+   "last_changed": "2026-12-07T04:04:19.214471+01:00"
+  },
+  {
+   "state": "22.75",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T04:09:12.224119+01:00",
+   "last_changed": "2026-12-07T04:09:12.224119+01:00"
+  },
+  {
+   "state": "22.76",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "TempPV"
+   },
+   "last_updated": "2026-12-07T04:14:05.228902+01:00",
+   "last_changed": "2026-12-07T04:14:05.228902+01:00"
+  }
+ ],
+ "total_count": 85,
+ "offset": 0,
+ "limit": 1000,
+ "count": 85,
+ "has_more": false,
+ "next_offset": null
+}

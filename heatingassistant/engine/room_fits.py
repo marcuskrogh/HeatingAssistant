@@ -209,7 +209,7 @@ LIVING_HEAT_PUMP_DATASHEET: dict[str, Any] = {
     "cop_rated": 5.52,
     "cop_temp_ref": 7.0,
     "min_load_fraction": 0.0,
-    "elec_temp_coeff": 0.0,
+    "elec_temp_coeff": 0.096,
     "capacity_curve": [[-25.0, 2300.0], [-15.0, 3200.0], [7.0, 6300.0]],
     "cop_rated_heat": 3200.0,
     "cop_rating_indoor": 20.0,
@@ -218,21 +218,31 @@ LIVING_HEAT_PUMP_DATASHEET: dict[str, Any] = {
     "cop_aux_power": 113.9,
     "min_heat": 1000.0,
     "cycling_degradation": 0.25,
+    # Measured actuation (step test 6-7 Dec 2026 plus the 8 Nov-4 Dec meter):
+    # at 7 C the setpoint-offset actuation moves the unit between 0.129 and
+    # 0.233 of its maximum electrical power (offset 0 to 3 K, linear); the
+    # draw rises 9.6 % per K colder outside (elec_temp_coeff) up to the rated
+    # maximum. The unit keeps drawing about 260 W at 5 C at zero command. This
+    # is what the actuator reaches, not the unit's rating (capacity curve).
+    "command_share_zero": 0.129,
+    "command_share_full": 0.233,
 }
-#: PROPOSED room set with that pump: heat from the energy meter through the
-#: datasheet COP, corrected solar (the app computed it at latitude/longitude 0
-#: before 2026.12.2), the live Erik's Room link 150.27 W/K, 8 Nov-4 Dec 2026.
-#: Capacity and loss conductance fitted; solar factor held at the app's medium
-#: west preset (the data do not identify it) and internal gain held at 600 W,
-#: the physical upper estimate (the free fit drifts to about 1.9 kW along a
-#: ridge with the loss conductance, correlation 0.99). Leave-one-block-out free
-#: run error 0.69 / 0.80 K at 6 / 36 h against persistence 0.88 / 1.07 K.
+#: PROPOSED room set with that pump and the measured actuation: heat from the
+#: logged command through the measured offset map (not from the meter), corrected
+#: solar (the app computed it at latitude/longitude 0 before 2026.12.2), the
+#: live Erik's Room link 150.27 W/K, 8 Nov-4 Dec 2026. Capacity and loss
+#: conductance fitted; solar factor held at the app's medium west preset (the
+#: data do not identify it) and internal gain held at 600 W, the physical upper
+#: estimate (the free fit drifts to about 1.5 kW along a ridge with the loss
+#: conductance). Leave-one-block-out free run error 0.57 / 0.75 K at 6 / 36 h
+#: against persistence 0.88 / 1.07 K. The 6-7 Dec step test shows a faster
+#: capacity of 3-4 MJ/K that a one-node room cannot hold together with this one.
 LIVING_DATASHEET_ROOM: dict[str, Any] = {
-    "thermal_mass": 19.96e6,
-    "r_external": 1.0 / 129.14,
+    "thermal_mass": 9.24e6,
+    "r_external": 1.0 / 126.8,
     "internal_gain": 600.0,
     "solar_scale": 1.0,
-    "source": "datasheet-refit-2026-12-05",
+    "source": "step-test-refit-2026-12-07",
 }
 #: Live Erik's Room <-> Living Room link (Erik fit, 2026-12-03), 150.27 W/K.
 ERIK_LIVING_LINK_R: float = 0.006654688227856524

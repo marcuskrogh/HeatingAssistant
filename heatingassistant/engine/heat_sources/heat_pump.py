@@ -218,7 +218,25 @@ class HeatPump(HeatSource):
         ``cop_indoor_temp``, ``cop_approach_k_per_kw``, ``cop_aux_power``,
         ``min_heat``, ``cycling_degradation``. ``cop_rated`` and
         ``cop_temp_ref`` are the source's own keys.
+
+        Measured actuation (optional): ``command_share_zero`` and
+        ``command_share_full`` are the shares of the maximum electrical power
+        at the COP reference temperature (``cop_temp_ref``) that the unit draws
+        at command 0 and at command 1. Without them the command is the share
+        itself (0 to 1). With them the command is a share of the
+        setpoint-offset range (offset = ``delta_sat`` x command, linear) and
+        the electrical draw is::
+
+            P_el = min(P_el_max(T_out),
+                       (1 + elec_temp_coeff (cop_temp_ref - T_out))
+                       (s0 + (s1 - s0) u) P_el_max(cop_temp_ref))
+
+        so the unit keeps drawing ``s0`` at command 0 (it cannot be told to
+        draw less while it heats) and draws more when it is colder outside
+        (``elec_temp_coeff``, measured 0.096 per K), never more than its
+        rated maximum at that outdoor temperature.
         """
+        self._share0, self._share1 = 0.0, 1.0
         if not datasheet or not datasheet.get("capacity_curve"):
             self._ds = None
             self.datasheet = {}
@@ -231,6 +249,7 @@ class HeatPump(HeatSource):
             self._ds = None
             self.datasheet = {}
             return
+        self._set_command_shares(d.get("command_share_zero"), d.get("command_share_full"))
         self.datasheet = {
             "capacity_curve": [list(pt) for pt in self._ds.capacity_curve],
             "cop_rated_heat": self._ds.cop_rated_heat,
@@ -241,6 +260,9 @@ class HeatPump(HeatSource):
             "min_heat": self._ds.min_heat,
             "cycling_degradation": self._ds.cd,
         }
+        if self.measured_actuation:
+            self.datasheet["command_share_zero"] = self._share0
+            self.datasheet["command_share_full"] = self._share1
         # The unit runs down to the first datasheet point.
         self.min_outdoor_temp = min(self.min_outdoor_temp, self._ds.capacity_curve[0][0])
 
@@ -258,9 +280,56 @@ class HeatPump(HeatSource):
             cycling_degradation=float(d.get("cycling_degradation", 0.25)),
         )
 
+    def _set_command_shares(self, zero: Any, full: Any) -> None:
+        """Measured actuation map (see ``_set_datasheet``); invalid values leave the literal map."""
+        try:
+            s0 = 0.0 if zero is None else float(zero)
+            s1 = 1.0 if full is None else float(full)
+        except (TypeError, ValueError):
+            return
+        if math.isfinite(s0) and math.isfinite(s1) and 0.0 <= s0 < s1 <= 1.0:
+            self._share0, self._share1 = s0, s1
+
     @property
     def uses_datasheet(self) -> bool:
         return self._ds is not None
+
+    @property
+    def measured_actuation(self) -> bool:
+        """True when the command is a share of the setpoint-offset range (linear in offset)."""
+        return self._ds is not None and (self._share0 > 0.0 or self._share1 < 1.0)
+
+    def command_share(self, u: float) -> float:
+        """Share of the reference maximum electrical power drawn at heating command ``u`` in [0, 1]."""
+        u = min(1.0, max(0.0, float(u)))
+        return self._share0 + (self._share1 - self._share0) * u
+
+    def _temp_factor(self, outdoor_temp: float) -> float:
+        """Electrical-draw multiplier of the measured actuation (1 at ``cop_temp_ref``, more when colder)."""
+        return max(0.2, 1.0 + self.elec_temp_coeff * (self.cop_temp_ref - float(outdoor_temp)))
+
+    def _p_command(self, u: float, outdoor_temp: float) -> float:
+        """Electrical draw [W] at heating command ``u`` (datasheet mode)."""
+        ds = self._ds
+        if not self.measured_actuation:
+            return min(1.0, max(0.0, float(u))) * ds.p_el_max(outdoor_temp)
+        p = self._temp_factor(outdoor_temp) * self.command_share(u) * ds.p_el_max(self.cop_temp_ref)
+        return min(p, ds.p_el_max(outdoor_temp))
+
+    def _p_command_capped(self, u: float, outdoor_temp: float) -> bool:
+        if not self.measured_actuation:
+            return False
+        p = self._temp_factor(outdoor_temp) * self.command_share(u) * self._ds.p_el_max(self.cop_temp_ref)
+        return p >= self._ds.p_el_max(outdoor_temp)
+
+    def _command_from_power(self, power: float, outdoor_temp: float) -> float:
+        """Heating command in [0, 1] that draws ``power`` W (inverse of :meth:`_p_command`)."""
+        ds = self._ds
+        if not self.measured_actuation:
+            pmax = ds.p_el_max(outdoor_temp)
+            return min(1.0, max(0.0, power / pmax)) if pmax > 0.0 else 0.0
+        share = power / (self._temp_factor(outdoor_temp) * ds.p_el_max(self.cop_temp_ref))
+        return min(1.0, max(0.0, (share - self._share0) / (self._share1 - self._share0)))
 
     def electrical_max(self, outdoor_temp: float) -> float:
         """Electrical draw [W] at full heating command at this outdoor temperature."""
@@ -273,9 +342,16 @@ class HeatPump(HeatSource):
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
         if self._ds is not None:
-            p_max = self._ds.p_el_max(outdoor_temp)
-            u = min(1.0, max(0.0, float(u)))
-            return self.heating_efficiency * p_max * self._ds.dheat_dp(u * p_max, outdoor_temp)
+            if self._p_command_capped(u, outdoor_temp):
+                return 0.0
+            p = self._p_command(u, outdoor_temp)
+            dp_du = (
+                (self._share1 - self._share0) * self._temp_factor(outdoor_temp)
+                * self._ds.p_el_max(self.cop_temp_ref)
+                if self.measured_actuation
+                else self._ds.p_el_max(outdoor_temp)
+            )
+            return self.heating_efficiency * dp_du * self._ds.dheat_dp(p, outdoor_temp)
         return self.thermal_power(1.0, outdoor_temp) - self.thermal_power(0.0, outdoor_temp)
 
     def command_for_heat(self, heat: float, outdoor_temp: float) -> float:
@@ -285,8 +361,12 @@ class HeatPump(HeatSource):
             p_max = self._ds.p_el_max(outdoor_temp)
             if p_max <= 0.0:
                 return 0.0
-            q = min(heat / max(self.heating_efficiency, 1e-9), self._ds.q_max(outdoor_temp))
-            return min(1.0, self._ds.p_el(q, outdoor_temp) / p_max)
+            q_cap = min(
+                self._ds.q_max(outdoor_temp),
+                self._ds.heat_from_p(self._p_command(1.0, outdoor_temp), outdoor_temp),
+            )
+            q = min(heat / max(self.heating_efficiency, 1e-9), q_cap)
+            return self._command_from_power(self._ds.p_el(q, outdoor_temp), outdoor_temp)
         cap = self.heating_capacity(outdoor_temp)
         if cap <= 0.0:
             return 0.0
@@ -310,6 +390,8 @@ class HeatPump(HeatSource):
     def elec_temp_factor(self, outdoor_temp: float) -> float:
         """Electrical-draw multiplier ``f(T)`` at this outdoor temperature."""
         if self._ds is not None:
+            if self.measured_actuation:
+                return self._temp_factor(outdoor_temp)
             ref = self._ds.p_el_max(self.cop_temp_ref)
             return self._ds.p_el_max(outdoor_temp) / ref if ref > 0.0 else 1.0
         if self.elec_temp_coeff == 0.0:
@@ -326,7 +408,11 @@ class HeatPump(HeatSource):
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
         if self._ds is not None:
-            return self._ds.q_max(outdoor_temp) * self.heating_efficiency
+            q = self._ds.q_max(outdoor_temp)
+            if self.measured_actuation:
+                # The offset actuation reaches the rated maximum only when it is cold enough.
+                q = min(q, self._ds.heat_from_p(self._p_command(1.0, outdoor_temp), outdoor_temp))
+            return q * self.heating_efficiency
         q = _soft_ceiling(self._q_heat_base * self.cop(outdoor_temp), self._q_heat_max)
         return q * self.elec_temp_factor(outdoor_temp)
 
@@ -342,7 +428,7 @@ class HeatPump(HeatSource):
         if u < 0.0:
             return self._electric_max * self.cooling_efficiency * min(1.0, -u)
         if self._ds is not None:
-            return min(1.0, u) * self._ds.p_el_max(outdoor_temp)
+            return self._p_command(u, outdoor_temp)
         return (
             self._electric_max * self.heating_efficiency
             * self._load_factor(u) * self.elec_temp_factor(outdoor_temp)
@@ -379,15 +465,15 @@ class HeatPump(HeatSource):
         # Slope of the electrical draw over the command; the draw at command 0
         # is ``elec_offset_heat``.
         if self._ds is not None:
-            # P_el = u * P_el_max(T); elec_temp_factor carries the T dependence.
-            return self._ds.p_el_max(self.cop_temp_ref)
+            # P_el = (s0 + (s1 - s0) u) * P_el_max(T); elec_temp_factor carries the T dependence.
+            return (self._share1 - self._share0) * self._ds.p_el_max(self.cop_temp_ref)
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
         return electric_max * self.heating_efficiency * (1.0 - self.command_floor)
 
     @property
     def elec_offset_heat(self) -> float:
         if self._ds is not None:
-            return 0.0
+            return self._share0 * self._ds.p_el_max(self.cop_temp_ref)
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
         return electric_max * self.heating_efficiency * self.command_floor
 
@@ -534,6 +620,9 @@ class HeatPump(HeatSource):
         if abs(fraction) < 1e-9:
             return base_temp
         u_range = self.u_max if fraction > 0.0 else abs(self.u_min)
+        if fraction > 0.0 and self.measured_actuation:
+            # Measured Living Room actuation: electrical share is linear in the offset.
+            return base_temp + self.delta_sat * min(1.0, fraction / max(u_range, 1e-9))
         f = max(1e-4, min(1.0 - 1e-4, abs(fraction) / max(u_range, 1e-9)))
         logit_f = math.log(f / (1.0 - f))
         half_sat = self.delta_sat / 2.0
@@ -558,6 +647,8 @@ class HeatPump(HeatSource):
         half_sat = self.delta_sat / 2.0
         if half_sat <= 0.0:
             return 0.0
+        if sign > 0.0 and self.measured_actuation:
+            return min(1.0, abs(offset) / self.delta_sat) * u_range
         offset_mag = min(abs(offset), self.delta_sat)
         # Inverse of offset = half_sat · (1 + logit(f) / 5).
         logit_f = 5.0 * (offset_mag / half_sat - 1.0)
@@ -603,7 +694,7 @@ class HeatPump(HeatSource):
             return 0.0
         if self._ds is not None:
             if u >= 0.0:
-                p = min(1.0, float(u)) * self._ds.p_el_max(outdoor_temp)
+                p = self._p_command(u, outdoor_temp)
                 return self.heating_efficiency * self._ds.heat_from_p(p, outdoor_temp)
             return self._q_cool_const * u if self.can_cool else 0.0
         q_heat = self.heating_capacity(outdoor_temp)

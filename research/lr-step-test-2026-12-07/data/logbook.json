@@ -1,0 +1,101 @@
+{
+ "success": true,
+ "source": "logbook",
+ "entries": [
+  {
+   "name": "LR step test",
+   "message": "ABORT: script stalled after climate unavailable 02:56-03:11. Unit set to 0 K.",
+   "domain": "climate",
+   "entity_id": "climate.living_room_heatpump_heatpumpmv",
+   "when": "2026-12-07T04:13:57.740611+01:00",
+   "context_domain": "logbook",
+   "context_service": "log",
+   "context_event_type": "call_service"
+  },
+  {
+   "state": "off",
+   "entity_id": "script.lr_step_test",
+   "name": "lr step test",
+   "when": "2026-12-07T04:13:52.238866+01:00",
+   "context_domain": "script",
+   "context_service": "turn_off",
+   "context_event_type": "call_service"
+  },
+  {
+   "state": "heat_cool",
+   "entity_id": "climate.living_room_heatpump_heatpumpmv",
+   "name": "HeatPumpMV",
+   "when": "2026-12-07T03:11:30.843502+01:00"
+  },
+  {
+   "state": "unavailable",
+   "entity_id": "climate.living_room_heatpump_heatpumpmv",
+   "name": "HeatPumpMV",
+   "when": "2026-12-07T02:56:31.194735+01:00"
+  },
+  {
+   "name": "LR step test",
+   "message": "START offset 2 K for 120 min (step 3 of 5)",
+   "domain": "climate",
+   "entity_id": "climate.living_room_heatpump_heatpumpmv",
+   "when": "2026-12-07T02:10:16.477367+01:00",
+   "context_domain": "script",
+   "context_service": "turn_on",
+   "context_event_type": "call_service"
+  },
+  {
+   "name": "LR step test",
+   "message": "START offset 1 K for 120 min (step 2 of 5)",
+   "domain": "climate",
+   "entity_id": "climate.living_room_heatpump_heatpumpmv",
+   "when": "2026-12-07T00:09:58.661036+01:00",
+   "context_domain": "script",
+   "context_service": "turn_on",
+   "context_event_type": "call_service"
+  },
+  {
+   "name": "LR step test",
+   "message": "START offset 0 K for 120 min (step 1 of 5)",
+   "domain": "climate",
+   "entity_id": "climate.living_room_heatpump_heatpumpmv",
+   "when": "2026-12-06T22:09:41.862042+01:00",
+   "context_domain": "script",
+   "context_service": "turn_on",
+   "context_event_type": "call_service"
+  },
+  {
+   "state": "on",
+   "entity_id": "script.lr_step_test",
+   "name": "lr step test",
+   "when": "2026-12-06T22:09:41.860822+01:00",
+   "context_domain": "script",
+   "context_service": "turn_on",
+   "context_event_type": "call_service"
+  },
+  {
+   "name": "LR step test (pump offsets)",
+   "message": "started",
+   "entity_id": "script.lr_step_test",
+   "context_id": "01M96K1VB494DM5GGRH4PCH1AK",
+   "item_id": "lr_step_test",
+   "run_id": "0949c58078d7ba8b84119c21be08af06",
+   "domain": "script",
+   "when": "2026-12-06T22:09:41.860709+01:00",
+   "context_domain": "script",
+   "context_service": "turn_on",
+   "context_event_type": "call_service"
+  }
+ ],
+ "period": "2026-12-06T21:00:00+01:00 to 2026-12-07T03:16:16.268134+00:00",
+ "start_time": "2026-12-06T21:00:00+01:00",
+ "end_time": "2026-12-07T03:16:16.268134+00:00",
+ "entity_filter": "climate.living_room_heatpump_heatpumpmv,script.lr_step_test",
+ "context_filter": null,
+ "device_filter": null,
+ "total_entries": 9,
+ "returned_entries": 9,
+ "limit": 200,
+ "offset": 0,
+ "order": "newest",
+ "has_more": false
+}

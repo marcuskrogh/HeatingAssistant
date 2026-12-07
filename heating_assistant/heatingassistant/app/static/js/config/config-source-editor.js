@@ -348,7 +348,7 @@ function cleanSource(src) {
       'cooling_cop', 'cooling_efficiency', 'heating_efficiency', 'min_load_fraction',
       'elec_temp_coeff', 'capacity_curve', 'cop_rated_heat', 'cop_rating_indoor',
       'cop_indoor_temp', 'cop_approach_k_per_kw', 'cop_aux_power', 'min_heat',
-      'cycling_degradation'].forEach((k) => delete out[k]);
+      'cycling_degradation', 'command_share_zero', 'command_share_full'].forEach((k) => delete out[k]);
   } else {
     delete out.efficiency;
     const m = out.hvac_mode || 'heat_cool';

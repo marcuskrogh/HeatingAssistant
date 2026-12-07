@@ -1,0 +1,802 @@
+{
+ "entity_id": "climate.living_room_heatpump_heatpumpmv",
+ "period": {
+  "start": "2026-12-06T21:00:00+01:00",
+  "end": "2026-12-07T03:15:56.242622+00:00"
+ },
+ "states": [
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 26.0,
+    "temperature": 29.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T21:00:00+01:00",
+   "last_changed": "2026-12-06T21:00:00+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 26.0,
+    "temperature": 26.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T22:09:45.710121+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.5,
+    "temperature": 26.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T22:39:47.773530+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 25.5,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T23:09:52.682503+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 24.0,
+    "temperature": 25.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T23:39:55.738502+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 23.0,
+    "temperature": 25.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T23:54:57.971271+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 24.0,
+    "temperature": 25.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-06T23:55:00.807606+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 24.0,
+    "temperature": 24.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T00:10:00.787988+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 24.0,
+    "temperature": 25.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T00:10:03.172052+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 24.5,
+    "temperature": 25.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T00:40:05.804405+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 25.5,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T00:55:08.377689+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 26.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T01:10:10.673473+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 27.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T02:10:20.225639+01:00",
+   "last_changed": "2026-12-05T10:22:35.896713+01:00"
+  },
+  {
+   "state": "unavailable",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T02:56:31.194735+01:00",
+   "last_changed": "2026-12-07T02:56:31.194735+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 27.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T03:11:30.843502+01:00",
+   "last_changed": "2026-12-07T03:11:30.843502+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 25.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T04:14:01.894853+01:00",
+   "last_changed": "2026-12-07T03:11:30.843502+01:00"
+  },
+  {
+   "state": "heat_cool",
+   "attributes": {
+    "temperature_unit": "\u00b0C",
+    "swing_horizontal_modes": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "current_temperature": 25.0,
+    "temperature": 28.0,
+    "fan_mode": "auto",
+    "swing_mode": "1_up",
+    "swing_horizontal_mode": "5_right",
+    "device_id": "removed",
+    "serial": "removed",
+    "mac": "removed",
+    "vane_horizontal": "5_right",
+    "vane_horizontal_positions": [
+     "auto",
+     "1_left",
+     "2",
+     "3",
+     "4",
+     "5_right",
+     "split",
+     "swing"
+    ],
+    "vane_vertical": "1_up",
+    "vane_vertical_positions": [
+     "auto",
+     "1_up",
+     "2",
+     "3",
+     "4",
+     "5_down",
+     "swing"
+    ],
+    "friendly_name": "HeatPumpMV"
+   },
+   "last_updated": "2026-12-07T04:14:56.527536+01:00",
+   "last_changed": "2026-12-07T03:11:30.843502+01:00"
+  }
+ ],
+ "total_count": 17,
+ "offset": 0,
+ "limit": 1000,
+ "count": 17,
+ "has_more": false,
+ "next_offset": null
+}
