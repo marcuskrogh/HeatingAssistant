@@ -173,6 +173,6 @@ def test_calver_and_cache_bust_for_compute_refresh() -> None:
     for static in _TREES:
         index = (static / "index.html").read_text(encoding="utf-8")
         dashboard = (static / "industrial-dashboard.js").read_text(encoding="utf-8")
-        assert "industrial-dashboard.js?v=178" in index
+        assert "industrial-dashboard.js?v=179" in index
         assert "app-hass-shim.js?v=177" in index
-        assert "return '178'" in dashboard
+        assert "return '179'" in dashboard
