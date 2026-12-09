@@ -513,6 +513,17 @@ class HeatPump(HeatSource):
         """
         return self.smooth_thermal_power(float(setpoint_fraction), outdoor_temp)
 
+    def eer(self, outdoor_temp: float) -> float | None:
+        """Cooling EER for the tooltip and the forecast API.
+
+        None when this pump has no datasheet cooling curve, or below the
+        cooling outdoor limit. The planner cost does not read this.
+        """
+
+        if self._ds is None or not self.can_cool:
+            return None
+        return self._ds.eer(outdoor_temp)
+
     def datasheet_bounds(self, outdoor_temp: float) -> dict[str, float] | None:
         """Datasheet envelope [W], separate from the reachable command limits.
 
