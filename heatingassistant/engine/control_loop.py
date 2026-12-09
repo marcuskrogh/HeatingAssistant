@@ -529,6 +529,52 @@ class ControlEngine(BuildMixin, PreviewMixin):
                 total += float(source.max_power)
         return round(total, 1) if found else None
 
+    def room_cooling_capacity(self, room: str, outdoor_temp: float) -> float | None:
+        """Cooling magnitude [W] at full cooling command. 0 when the room cannot cool."""
+
+        total = 0.0
+        found = False
+        for source in self.heat_sources:
+            if str(source.room) != str(room):
+                continue
+            found = True
+            cooling = getattr(source, "cooling_power", None)
+            if not callable(cooling) or not getattr(source, "can_cool", False):
+                continue
+            try:
+                total += abs(float(cooling(float(outdoor_temp))))
+            except Exception:  # pragma: no cover - defensive
+                continue
+        return round(total, 1) if found else None
+
+    def room_datasheet_bounds(self, room: str, outdoor_temp: float) -> dict[str, float] | None:
+        """Sum of datasheet envelope watts for ``room``, or None if none apply."""
+
+        heating = 0.0
+        cooling = 0.0
+        found = False
+        for source in self.heat_sources:
+            if str(source.room) != str(room):
+                continue
+            bounds = getattr(source, "datasheet_bounds", None)
+            if not callable(bounds):
+                continue
+            try:
+                extra = bounds(float(outdoor_temp))
+            except Exception:  # pragma: no cover - defensive
+                continue
+            if not isinstance(extra, Mapping):
+                continue
+            found = True
+            heating += float(extra.get("datasheet_max_heating_power_W") or 0.0)
+            cooling += float(extra.get("datasheet_max_cooling_power_W") or 0.0)
+        if not found:
+            return None
+        return {
+            "datasheet_max_heating_power_W": round(heating, 1),
+            "datasheet_max_cooling_power_W": round(cooling, 1),
+        }
+
     def room_power_meta(
         self, outdoor_temp: float | None = None
     ) -> dict[str, dict[str, float]]:
@@ -552,7 +598,15 @@ class ControlEngine(BuildMixin, PreviewMixin):
             except Exception:  # pragma: no cover - defensive
                 rated = float(source.max_power)
             bucket["current_rated_max_power"] += rated
-            cooling = getattr(source, "max_cooling_power", None)
+            cooling_fn = getattr(source, "cooling_power", None)
+            cooling = None
+            if callable(cooling_fn):
+                try:
+                    cooling = abs(float(cooling_fn(outdoor)))
+                except Exception:  # pragma: no cover - defensive
+                    cooling = None
+            if cooling is None:
+                cooling = getattr(source, "max_cooling_power", None)
             if cooling is None:
                 cooling = getattr(source, "rated_cooling_power", None)
             if cooling is None:

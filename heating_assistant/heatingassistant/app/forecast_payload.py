@@ -26,6 +26,9 @@ def build_app_forecast_payload(
     room_power_meta: Mapping[str, Mapping[str, float]] | None = None,
     control_trajectory: ControlTrajectory | None = None,
     room_capacity: Callable[[str, float], float | None] | None = None,
+    room_cooling_capacity: Callable[[str, float], float | None] | None = None,
+    outdoor_history: list[Mapping[str, Any]] | None = None,
+    room_datasheet_bounds: Callable[[str, float], Mapping[str, float] | None] | None = None,
 ) -> dict[str, Any]:
     """Assemble dashboard forecast arrays from cached MPC trajectories.
 
@@ -259,6 +262,20 @@ def build_app_forecast_payload(
                 room_block[key] = meta[key]
         if room.get(const.CONF_ROOM_WATCH_ONLY) is True:
             room_block["watch_only"] = True
+        if outdoor_history is not None:
+            room_block["power_bounds_history"] = _power_bounds_history(
+                name,
+                outdoor_history,
+                room_capacity,
+                room_cooling_capacity,
+                room_datasheet_bounds,
+            )
+        if room_datasheet_bounds is not None:
+            for entry in forecast:
+                outdoor_value = entry.get("outdoor_temp")
+                if outdoor_value is None:
+                    continue
+                _merge_datasheet_bounds(entry, name, float(outdoor_value), room_datasheet_bounds)
         rooms_payload[slug] = room_block
 
     outdoor_data: list[dict[str, Any]] = [
@@ -360,11 +377,71 @@ def _step_solar(schedule: list[Any], index: int, room_name: str) -> float | None
     return round(float(value), 1)
 
 
+def _power_bounds_history(
+    room_name: str,
+    outdoor_history: list[Mapping[str, Any]],
+    room_capacity: Callable[[str, float], float | None] | None,
+    room_cooling_capacity: Callable[[str, float], float | None] | None,
+    room_datasheet_bounds: Callable[[str, float], Mapping[str, float] | None] | None,
+) -> list[dict[str, Any]]:
+    """Reachable limits, plus optional datasheet reference watts."""
+
+    rows: list[dict[str, Any]] = []
+    for sample in outdoor_history:
+        if not isinstance(sample, Mapping):
+            continue
+        stamp = sample.get("time")
+        if not isinstance(stamp, str) or not stamp:
+            continue
+        try:
+            outdoor = float(sample.get("outdoor_temp"))
+        except (TypeError, ValueError):
+            continue
+        heating = _capacity_at({}, room_name, outdoor, room_capacity)
+        if heating is None:
+            continue
+        cooling = _capacity_at({}, room_name, outdoor, room_cooling_capacity)
+        row: dict[str, Any] = {
+            "time": stamp,
+            "max_heating_power_W": heating,
+            "max_cooling_power_W": 0.0 if cooling is None else cooling,
+        }
+        _merge_datasheet_bounds(row, room_name, outdoor, room_datasheet_bounds)
+        rows.append(row)
+    return rows
+
+
+def _merge_datasheet_bounds(
+    entry: dict[str, Any],
+    room_name: str,
+    outdoor_temp: float,
+    room_datasheet_bounds: Callable[[str, float], Mapping[str, float] | None] | None,
+) -> None:
+    if room_datasheet_bounds is None:
+        return
+    try:
+        raw = room_datasheet_bounds(room_name, float(outdoor_temp))
+    except (TypeError, ValueError):
+        return
+    if not isinstance(raw, Mapping):
+        return
+    for key in ("datasheet_max_heating_power_W", "datasheet_max_cooling_power_W"):
+        if key not in raw or raw[key] is None:
+            continue
+        try:
+            entry[key] = round(float(raw[key]), 1)
+        except (TypeError, ValueError):
+            continue
+
+
 _TRACE_KEYS = (
     "max_heating_power_W",
     "max_cooling_power_W",
     "electrical_power_W",
     "cop",
+    # Optional. Reachable limits stay in the max_* fields.
+    "datasheet_max_heating_power_W",
+    "datasheet_max_cooling_power_W",
 )
 
 
