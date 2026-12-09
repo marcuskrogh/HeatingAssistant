@@ -1480,6 +1480,8 @@ class HeatingRuntime(
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
             room_capacity=self.control_engine.room_heating_capacity,
+            room_cooling_capacity=self.control_engine.room_cooling_capacity,
+            outdoor_history=self._plot_outdoor_history(),
             control_trajectory=trajectory,
         )
 
@@ -1585,8 +1587,47 @@ class HeatingRuntime(
             plot_forecast_hours=plot_forecast_hours,
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
             room_capacity=self.control_engine.room_heating_capacity,
+            room_cooling_capacity=self.control_engine.room_cooling_capacity,
+            outdoor_history=self._plot_outdoor_history(),
             control_trajectory=trajectory,
         )
+
+    def _plot_outdoor_history(self) -> list[dict[str, Any]]:
+        """Outdoor samples inside the plot window, oldest first.
+
+        Read from the stored plot history of
+        ``sensor.heating_assistant_outdoor_temperature_measured``. The bounds
+        use the source parameters configured now for every sample.
+        """
+
+        hours = self.options.get(const.CONF_PLOT_HISTORY_HOURS, const.DEFAULT_PLOT_HISTORY_HOURS)
+        try:
+            window_s = max(0.0, float(hours)) * 3600.0
+        except (TypeError, ValueError):
+            window_s = float(const.DEFAULT_PLOT_HISTORY_HOURS) * 3600.0
+        end = time.time()
+        entity = "sensor.heating_assistant_outdoor_temperature_measured"
+        samples = self.history(
+            entity_ids=[entity],
+            start_ts=end - window_s,
+            end_ts=end,
+        ).get(entity, [])
+        points: list[dict[str, Any]] = []
+        for sample in samples:
+            try:
+                outdoor = float(sample["s"])
+                lu = float(sample["lu"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if outdoor != outdoor:
+                continue
+            points.append(
+                {
+                    "time": datetime.fromtimestamp(lu, tz=timezone.utc).isoformat(),
+                    "outdoor_temp": outdoor,
+                }
+            )
+        return points
 
     def start_preview_job(
         self,
