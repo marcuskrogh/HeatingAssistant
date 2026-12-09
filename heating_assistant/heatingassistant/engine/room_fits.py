@@ -197,7 +197,12 @@ LIVING_METER_FIT_ROOM: dict[str, Any] = {
     "source": "meter-fit-2026-12-04",
 }
 
-#: PROPOSED, not applied by any migration (installing needs the owner's yes).
+#: Datasheet pump constants. Not applied by any migration: the live Living
+#: Room stays on ``LIVING_HEAT_PUMP_METER_FIT`` until ``capacity_curve`` is set,
+#: and that waits until the envelope and the command mapping are installed
+#: together. ``q_max`` is the datasheet envelope (up to 6.3 kW). With the
+#: MEASURED command shares, ``heating_capacity`` (the planner limit at u = 1)
+#: is the reachable heat, about 2.2 kW at 7 °C, not 6.3 kW.
 #: Living Room heat pump from the Mitsubishi MSZ-LN25VG + MUZ-LN25VGHZ
 #: documentation, nothing fitted: capacity 2.3 / 3.2 / 6.3 kW at -25 / -15 /
 #: +7 C, COP 5.52 at 3.2 kW and 7 C (indoor 20 C), approach 8.137 K/kW from the
@@ -224,26 +229,15 @@ LIVING_HEAT_PUMP_DATASHEET: dict[str, Any] = {
     # draw rises 9.6 % per K colder outside (elec_temp_coeff) up to the rated
     # maximum. The unit keeps drawing about 260 W at 5 C at zero command. This
     # is what the actuator reaches, not the unit's rating (capacity curve).
+    # MEASURED (step test 6-7 Dec 2026). Starting authority, not a room fit.
+    # 0.129 of maximum electrical power at 0 K offset, 0.233 at +3 K.
     "command_share_zero": 0.129,
     "command_share_full": 0.233,
 }
-#: PROPOSED room set with that pump and the measured actuation: heat from the
-#: logged command through the measured offset map (not from the meter), corrected
-#: solar (the app computed it at latitude/longitude 0 before 2026.12.2), the
-#: live Erik's Room link 150.27 W/K, 8 Nov-4 Dec 2026. Capacity and loss
-#: conductance fitted; solar factor held at the app's medium west preset (the
-#: data do not identify it) and internal gain held at 600 W, the physical upper
-#: estimate (the free fit drifts to about 1.5 kW along a ridge with the loss
-#: conductance). Leave-one-block-out free run error 0.57 / 0.75 K at 6 / 36 h
-#: against persistence 0.88 / 1.07 K. The 6-7 Dec step test shows a faster
-#: capacity of 3-4 MJ/K that a one-node room cannot hold together with this one.
-LIVING_DATASHEET_ROOM: dict[str, Any] = {
-    "thermal_mass": 9.24e6,
-    "r_external": 1.0 / 126.8,
-    "internal_gain": 600.0,
-    "solar_scale": 1.0,
-    "source": "step-test-refit-2026-12-07",
-}
+#: The proposed Living Room room re-fits (5 Dec datasheet set and 7 Dec
+#: step-test set, C 9.24 MJ/K, UA 126.8 W/K, gain 600 W) are not in this
+#: module. They were fitted to a plant that the command mapping will change,
+#: and no migration applies them. The live room stays ``LIVING_METER_FIT_ROOM``.
 #: Live Erik's Room <-> Living Room link (Erik fit, 2026-12-03), 150.27 W/K.
 ERIK_LIVING_LINK_R: float = 0.006654688227856524
 

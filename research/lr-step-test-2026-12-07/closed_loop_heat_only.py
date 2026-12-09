@@ -11,7 +11,9 @@ sys.path.insert(0, '/workspace/heating/ha-datasheet-hp')
 import numpy as np, pandas as pd
 from datetime import timezone
 from heatingassistant.engine.control_loop import ControlEngine
-from heatingassistant.engine.room_fits import LIVING_HEAT_PUMP_DATASHEET as HP, LIVING_DATASHEET_ROOM as ROOM, ERIK_LIVING_LINK_R
+from heatingassistant.engine.room_fits import LIVING_HEAT_PUMP_DATASHEET as HP, ERIK_LIVING_LINK_R
+# Historical 7 Dec room fit. Removed from room_fits; not a shipping set.
+ROOM = {"thermal_mass": 9.24e6, "r_external": 1.0 / 126.8, "internal_gain": 600.0, "solar_scale": 1.0}
 
 lab, rate, soft, lin, track = sys.argv[1], *map(float, sys.argv[2:6])
 hours = float(sys.argv[6]) if len(sys.argv) > 6 else 24
