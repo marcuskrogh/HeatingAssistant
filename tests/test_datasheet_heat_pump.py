@@ -285,10 +285,13 @@ def test_measured_map_floor_full_command_and_cold_weather() -> None:
     p = _measured_pump()
     assert p.measured_actuation
     p7 = p.electrical_max(7.0)
-    assert p.electrical_power(0.0, 7.0) == pytest.approx(S0 * p7)
+    # s0 is stored (the old 0 K draw) and is not a floor. u = 0 is off.
+    assert p.datasheet["command_share_zero"] == pytest.approx(S0)
+    assert p.electrical_power(0.0, 7.0) == 0.0
+    assert p.thermal_power(0.0, 7.0) == 0.0
     assert p.electrical_power(1.0, 7.0) == pytest.approx(S1 * p7)
-    # Step test at 5 C: about 260 W at 0 K, about 470 W at +3 K.
-    assert 230.0 < p.electrical_power(0.0, 5.0) < 290.0
+    # Step test at 5 C: about 470 W at +3 K. The 0 K point is off, not ~260 W.
+    assert p.electrical_power(0.0, 5.0) == 0.0
     assert 440.0 < p.electrical_power(1.0, 5.0) < 500.0
     # Colder outside: more power at the same command (9.6 % per K), never above the rated maximum.
     assert p.electrical_power(0.5, -5.0) > p.electrical_power(0.5, 5.0) > p.electrical_power(0.5, 10.0)
@@ -303,15 +306,15 @@ def test_measured_map_heat_is_physical() -> None:
     for t_out in (-10.0, 0.0, 5.0, 10.0):
         heats = [p.thermal_power(u, t_out) for u in np.linspace(0.0, 1.0, 11)]
         assert all(b >= a for a, b in zip(heats, heats[1:]))
-        assert heats[0] > 0.0  # the floor still heats
+        assert heats[0] == 0.0
         assert heats[-1] == pytest.approx(p.heating_capacity(t_out), rel=1e-9)
         assert heats[-1] <= ref.q_max(t_out) * (1.0 + 1e-9)  # never above the rated maximum
         # COP at every mapped operating point stays inside the datasheet band for this unit.
-        for u in (0.0, 0.5, 1.0):
+        for u in (0.5, 1.0):
             cop = p.thermal_power(u, t_out) / p.electrical_power(u, t_out)
             assert 3.0 < cop < 6.2
-    # At 5 C: 1.0 to 1.6 kW at 0 K, 2.1 to 2.7 kW at +3 K; at 7 C the +3 K heat is below the 6.3 kW rating.
-    assert 1000.0 < p.thermal_power(0.0, 5.0) < 1600.0
+    # At 5 C the +3 K command is 2.1 to 2.7 kW. u = 0 is off. At 7 C that heat is below 6.3 kW.
+    assert p.thermal_power(0.0, 5.0) == 0.0
     assert 2100.0 < p.thermal_power(1.0, 5.0) < 2700.0
     assert p.heating_capacity(7.0) < 0.5 * ref.q_max(7.0)
     # Cold enough: the actuator reaches the unit's own limit.
@@ -327,7 +330,7 @@ def test_measured_map_inverse_slope_and_electric_affine() -> None:
             h = 1e-5
             num = (p.thermal_power(u + h, t_out) - p.thermal_power(u - h, t_out)) / (2 * h)
             assert p.heat_slope(u, t_out) == pytest.approx(num, rel=1e-4)
-        assert p.command_for_heat(10.0, t_out) == 0.0
+        assert p.command_for_heat(10.0, t_out) == pytest.approx(0.0, abs=0.01)
         assert p.command_for_heat(1e6, t_out) == 1.0
     # Planner energy code reads P = f(T) (offset + per_unit u) wherever the rated cap is not hit.
     f = p.elec_temp_factor(2.0)

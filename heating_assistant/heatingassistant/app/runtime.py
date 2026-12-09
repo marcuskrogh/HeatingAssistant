@@ -22,6 +22,7 @@ from heatingassistant.app.system_health import evaluate_system_health
 from heatingassistant.app.id_history_health import evaluate_id_history_health
 from heatingassistant.app.actuation import (
     climate_write_payload,
+    hold_hvac_mode,
     coerce_climate_attrs,
     number_write_payload,
     switch_write_payload,
@@ -2922,7 +2923,7 @@ class HeatingRuntime(
                 "temperature": base + (3.0 * float(fraction)),
             }
 
-        return climate_write_payload(
+        payload = climate_write_payload(
             source,
             fraction,
             enabled=enabled,
@@ -2932,6 +2933,24 @@ class HeatingRuntime(
             room_setpoint=float(room_setpoint) if room_setpoint is not None else None,
             supported_modes=supported,
         )
+        key = ""
+        if source_cfg is not None:
+            tag = source_cfg.get("output_tag") or source_cfg.get("name")
+            key = str(tag) if tag else ""
+        held = getattr(self, "_hvac_hold", None)
+        if held is None:
+            held = {}
+            self._hvac_hold = held
+        previous, since = held.get(key, (None, 0.0))
+        now = getattr(self, "_active_tick_now", None)
+        if now is None:
+            now = self._clock()
+        payload, mode, since = hold_hvac_mode(
+            payload, previous_mode=previous, since=float(since), now=float(now)
+        )
+        if mode is not None:
+            held[key] = (mode, since)
+        return payload
 
     def _heat_source_object(
         self, source_cfg: Mapping[str, Any] | None

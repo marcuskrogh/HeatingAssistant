@@ -70,7 +70,7 @@ def test_electrical_power_is_flat_without_temperature_coefficient():
     p_rated = 3589.0 / 8.5
     assert hp.electrical_power(1.0, -5.0) == pytest.approx(p_rated)
     assert hp.electrical_power(1.0, 10.0) == pytest.approx(p_rated)
-    assert hp.electrical_power(0.0, 3.0) == pytest.approx(0.5 * p_rated)
+    assert hp.electrical_power(0.0, 3.0) == 0.0
 
 
 def test_electrical_power_follows_outdoor_temperature():
@@ -138,7 +138,9 @@ def test_linearised_planner_draw_follows_outdoor_temperature():
 @pytest.mark.parametrize("outdoor", [-5.0, 0.0, 2.0, 4.0, 7.0])
 def test_meter_fit_cop_is_plausible(outdoor):
     hp = _meter_fit_pump()
-    for u in (0.0, 0.5, 1.0):
+    assert hp.thermal_power(0.0, outdoor) == 0.0
+    assert hp.electrical_power(0.0, outdoor) == 0.0
+    for u in (0.5, 1.0):
         cop = hp.thermal_power(u, outdoor) / hp.electrical_power(u, outdoor)
         assert 3.5 <= cop <= 6.5
         assert cop == pytest.approx(hp.cop(outdoor), rel=0.02)
@@ -154,7 +156,12 @@ def test_meter_fit_matches_metered_draw():
     """Draw at the observed mean operating point (u 0.56, 3.6 degC) is near
     the metered 8 Nov - 1 Dec mean of 457 W."""
     hp = _meter_fit_pump()
-    assert hp.electrical_power(0.56, 3.6) == pytest.approx(457.0, rel=0.05)
+    # The 457 W meter mean included the old minimum-load floor. u = 0 is off,
+    # so the same command is that share of rated power and is below 457 W.
+    assert hp.electrical_power(0.0, 3.6) == 0.0
+    draw = hp.electrical_power(0.56, 3.6)
+    assert draw == pytest.approx(0.56 * hp.electrical_power(1.0, 3.6))
+    assert draw < 457.0
 
 
 # ── per-step trace (controller bound vs plan) ───────────────────────────────

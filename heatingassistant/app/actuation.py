@@ -38,6 +38,11 @@ def resolve_hp_hvac_mode(
     return "heat"
 
 
+# Minimum time between hvac_mode changes. This is a time hold against rapid
+# off/on, not a power dead band and not a hysteresis band.
+HVAC_MODE_HOLD_S = 900.0
+
+
 def climate_hp_command(
     source: HeatPump,
     fraction: float,
@@ -45,11 +50,42 @@ def climate_hp_command(
     outdoor_temp: float = 0.0,
     supported_modes: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Return ``{hvac_mode, temperature}`` for an enabled heat-pump climate."""
+    """Return ``{hvac_mode, temperature}`` for an enabled heat-pump climate.
 
+    A command of zero writes ``hvac_mode: off``. There is no power dead band.
+    """
+
+    if abs(float(fraction)) < 1e-9:
+        return {"hvac_mode": "off"}
     hvac_mode = resolve_hp_hvac_mode(source.hvac_mode, supported_modes)
     target = source.target_temperature(fraction, internal_temp, outdoor_temp)
     return {"hvac_mode": hvac_mode, "temperature": float(target)}
+
+
+def hold_hvac_mode(
+    payload: Mapping[str, Any],
+    *,
+    previous_mode: str | None,
+    since: float,
+    now: float,
+    hold_s: float = HVAC_MODE_HOLD_S,
+) -> tuple[dict[str, Any], str | None, float]:
+    """Keep the last ``hvac_mode`` until ``hold_s`` seconds have passed.
+
+    Returns ``(payload, mode, since)``. A change of setpoint at the same mode
+    passes through. This does not create a band of commands that do nothing.
+    """
+
+    body = dict(payload)
+    mode = body.get("hvac_mode")
+    if not isinstance(mode, str):
+        return body, previous_mode, since
+    if previous_mode is None or mode == previous_mode or mode == "off" or now - since >= hold_s:
+        return body, mode, since if mode == previous_mode else now
+    if previous_mode == "off":
+        return {"hvac_mode": "off"}, previous_mode, since
+    body["hvac_mode"] = previous_mode
+    return body, previous_mode, since
 
 
 # Default ``max_temp_offset`` is 5 °C, so this fraction is a 0.5 °C offset

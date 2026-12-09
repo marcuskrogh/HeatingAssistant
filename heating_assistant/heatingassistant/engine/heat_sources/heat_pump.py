@@ -300,9 +300,14 @@ class HeatPump(HeatSource):
         return self._ds is not None and (self._share0 > 0.0 or self._share1 < 1.0)
 
     def command_share(self, u: float) -> float:
-        """Share of the reference maximum electrical power drawn at heating command ``u`` in [0, 1]."""
+        """Share of the reference maximum electrical power at heating command ``u``.
+
+        ``u = 0`` is off. ``command_share_zero`` is the MEASURED draw at a 0 K
+        offset while the unit stayed on. It is stored and is not a floor and
+        not a dead band. Authority at ``u = 1`` is ``command_share_full``.
+        """
         u = min(1.0, max(0.0, float(u)))
-        return self._share0 + (self._share1 - self._share0) * u
+        return self._share1 * u
 
     def _temp_factor(self, outdoor_temp: float) -> float:
         """Electrical-draw multiplier of the measured actuation (1 at ``cop_temp_ref``, more when colder)."""
@@ -329,7 +334,9 @@ class HeatPump(HeatSource):
             pmax = ds.p_el_max(outdoor_temp)
             return min(1.0, max(0.0, power / pmax)) if pmax > 0.0 else 0.0
         share = power / (self._temp_factor(outdoor_temp) * ds.p_el_max(self.cop_temp_ref))
-        return min(1.0, max(0.0, (share - self._share0) / (self._share1 - self._share0)))
+        if self._share1 <= 0.0:
+            return 0.0
+        return min(1.0, max(0.0, share / self._share1))
 
     def electrical_max(self, outdoor_temp: float) -> float:
         """Electrical draw [W] at full heating command at this outdoor temperature."""
@@ -346,7 +353,7 @@ class HeatPump(HeatSource):
                 return 0.0
             p = self._p_command(u, outdoor_temp)
             dp_du = (
-                (self._share1 - self._share0) * self._temp_factor(outdoor_temp)
+                self._share1 * self._temp_factor(outdoor_temp)
                 * self._ds.p_el_max(self.cop_temp_ref)
                 if self.measured_actuation
                 else self._ds.p_el_max(outdoor_temp)
@@ -441,17 +448,12 @@ class HeatPump(HeatSource):
 
     @property
     def command_floor(self) -> float:
-        """Minimum load m applied whenever this pump is heating.
+        """No heating floor. ``u = 0`` is off.
 
-        Used in ``heat`` and ``heat_cool`` modes, so a living-room unit that
-        cannot switch off is modelled correctly without forcing the climate
-        entity into heat-only mode. In ``cool`` mode there is no heating, so
-        the floor is 0. Cooling commands (u < 0) are unchanged.
+        ``min_load_fraction`` stays on the object for stored fits. It is not a
+        bound and not a dead band (Marcus, 9 Dec 2026).
         """
-        if self._ds is not None:
-            # Datasheet mode: the cycling branch already models low load.
-            return 0.0
-        return self.min_load_fraction if self.hvac_mode in ("heat", "heat_cool") else 0.0
+        return 0.0
 
     def _load_factor(self, setpoint_fraction: float) -> float:
         """Share of full-load heat at heating command ``u``: ``m + (1 - m) u``."""
@@ -465,17 +467,14 @@ class HeatPump(HeatSource):
         # Slope of the electrical draw over the command; the draw at command 0
         # is ``elec_offset_heat``.
         if self._ds is not None:
-            # P_el = (s0 + (s1 - s0) u) * P_el_max(T); elec_temp_factor carries the T dependence.
-            return (self._share1 - self._share0) * self._ds.p_el_max(self.cop_temp_ref)
+            # P_el = s1 * u * P_el_max(T_ref) * f(T). No offset at u = 0.
+            return self._share1 * self._ds.p_el_max(self.cop_temp_ref)
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.heating_efficiency * (1.0 - self.command_floor)
+        return electric_max * self.heating_efficiency
 
     @property
     def elec_offset_heat(self) -> float:
-        if self._ds is not None:
-            return self._share0 * self._ds.p_el_max(self.cop_temp_ref)
-        electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.heating_efficiency * self.command_floor
+        return 0.0
 
     @property
     def elec_per_unit_cool(self) -> float:
@@ -612,8 +611,10 @@ class HeatPump(HeatSource):
 
         The HP's physical power output vs. setpoint offset is sigmoidal, not
         linear: it reaches near-maximum output at a relatively small offset
-        (~``delta_sat`` °C) and has a dead band near zero.  A naive linear
-        mapping ``fraction × max_temp_offset`` would over-drive the HP at
+        (~``delta_sat`` °C). There is no power dead band and no hysteresis
+        band: ``fraction = 0`` is idle (the caller writes ``hvac_mode: off``).
+        A naive linear mapping ``fraction × max_temp_offset`` would over-drive
+        the HP at
         intermediate fractions and starve it at low fractions.
 
         Instead, the required offset is derived by inverting the HP's
