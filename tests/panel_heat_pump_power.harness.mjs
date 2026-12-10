@@ -101,7 +101,7 @@ assert(JSON.stringify(labels(c)) === JSON.stringify(['Planned Power', 'Price', '
   `original series only: ${labels(c)}`);
 for (const label of ['Heating Capacity', 'Cooling Capacity']) {
   const d = dsOf(c, label);
-  assert(d.borderColor === 'transparent' && d.pointRadius === 0, `${label} draws no line`);
+  assert(d.pointRadius === 0, `${label} draws no points`);
   assert(d.backgroundColor === 'rgba(229,115,115,0.12)', `${label} is shaded with the original colour`);
 }
 assert(dsOf(c, 'Heating Capacity').fill === 'end' && dsOf(c, 'Cooling Capacity').fill === 'start', 'shading fills toward the axis edges');
@@ -112,10 +112,13 @@ const yMaxCool = c.rendered.limits.yMax;
 assert(yMaxCool < 4.0, `axis follows the trace, not the 4.5 kW rating (yMax ${yMaxCool})`);
 assert(c.rendered.limits.yMin < -1.4, 'axis reaches max cooling');
 let lines = c.tooltip([{ parsed: { x: T0 } }]);
-assert(lines.length === 2 && lines[0].startsWith('Electrical power: 0.5 kW')
-  && lines[1] === 'Coefficient of performance: 4.36', `tooltip lines: ${lines}`);
+assert(lines.length === 4 && lines[0].startsWith('Electrical power: 0.5 kW')
+  && lines[1] === 'Coefficient of performance: 4.36'
+  && lines[2] === 'Max heating (thermal): 2.6 kW' && lines[3] === 'Max cooling (thermal): -1.5 kW',
+`tooltip lines: ${lines}`);
 lines = c.tooltip([{ parsed: { x: T0 + 3 * STEP } }]);
-assert(lines.length === 1 && lines[0].startsWith('Electrical power'), 'no COP line when COP is null');
+assert(lines.length === 3 && lines[0].startsWith('Electrical power')
+  && !lines.some((l) => l.startsWith('Coefficient')), 'no COP line when COP is null');
 
 // History window: the shading holds the first step's limits flat before the forecast.
 c = fakeChart();
@@ -154,5 +157,145 @@ assert(typeof c.tooltip === 'function', 'refresh sets the tooltip lines');
 charts.updatePowerChartBounds(c, heaterRoom, T0 - 12 * STEP);
 assert(c._chart.data.datasets.find((d) => d.label === 'Heating Capacity').data.at(-1).y === 1.5, 'refresh falls back cleanly');
 assert(c.tooltip === null, 'fallback refresh clears the tooltip lines');
+
+// ---- power_bounds_history: reachable bounds over the history window --------
+// Collect every failure in this block so a run on the base branch lists all of them.
+const failures = [];
+const check = (cond, msg) => { if (!cond) failures.push(msg); };
+const near = (a, b, tol = 1e-9) => a != null && b != null && Math.abs(a - b) < tol;
+const { SHADING_DATASET_LABELS } = await import(
+  pathToFileURL(join(ROOT, 'heatingassistant/app/static/js/components/time-series-chart.js')).href
+);
+
+const H0 = T0 - 12 * STEP;
+const historyRows = Array.from({ length: 12 }, (_, i) => ({
+  time: new Date(H0 + i * STEP).toISOString(),
+  max_heating_power_W: 2900 + 250 * Math.sin(i / 2),
+  max_cooling_power_W: 1150 + 30 * i,
+}));
+const histRoom = { ...coolRoom, power_bounds_history: historyRows };
+const measured = [{ x: T0 - 2 * STEP, y: 600 }];
+
+c = fakeChart();
+charts.buildPowerChart(c, measured, planned, [], price, histRoom, H0);
+const hHeat = dsOf(c, 'Heating Capacity')?.data ?? [];
+const hCool = dsOf(c, 'Cooling Capacity')?.data ?? [];
+const pastHeat = hHeat.filter((p) => p.x < T0);
+const pastCool = hCool.filter((p) => p.x < T0);
+check(pastHeat.length === 12 && pastHeat.every((p, i) => p.x === H0 + i * STEP
+  && near(p.y, historyRows[i].max_heating_power_W / 1000)),
+`heating history follows power_bounds_history (got ${JSON.stringify(pastHeat.map((p) => p.y))})`);
+check(new Set(pastHeat.map((p) => p.y)).size > 1, 'heating history is not flat');
+check(pastCool.length === 12 && pastCool.every((p, i) => p.y < 0
+  && near(p.y, -historyRows[i].max_cooling_power_W / 1000)),
+`cooling history is below zero and follows the array (got ${JSON.stringify(pastCool.map((p) => p.y))})`);
+check(hHeat.filter((p) => p.x >= T0).length === 5 && near(hHeat.find((p) => p.x === T0)?.y, 2.5928),
+  'heating joins the forecast at NOW');
+check(hCool.filter((p) => p.x >= T0).length === 5, 'cooling joins the forecast at NOW');
+check(hHeat.every((p, i) => i === 0 || p.x > hHeat[i - 1].x), 'heating bound is ordered in time with no duplicate x');
+
+for (const [label, fill] of [['Heating Capacity', 'end'], ['Cooling Capacity', 'start']]) {
+  const d = dsOf(c, label);
+  check(d && d.borderWidth > 0 && d.borderWidth <= 1.5 && d.borderColor !== 'transparent',
+    `${label} has a thin visible edge (${d?.borderColor}, ${d?.borderWidth})`);
+  check(d && d.stepped === 'before' && d.fill === fill && d.backgroundColor === 'rgba(229,115,115,0.12)',
+    `${label} keeps the stepped shading`);
+  check(SHADING_DATASET_LABELS.has(label), `${label} has no legend entry`);
+}
+
+const boundYs = [...hHeat, ...hCool].map((p) => p.y);
+const hi = Math.max(...boundYs);
+const lo = Math.min(...boundYs);
+const span = hi - lo;
+const { yMin, yMax } = c.rendered.limits;
+check(yMax >= hi && yMax - hi <= 0.03 * span, `yMax is just above the highest bound (${yMax} vs ${hi})`);
+check(yMin <= lo && lo - yMin <= 0.03 * span, `yMin is just below the lowest bound (${yMin} vs ${lo})`);
+check(!labels(c).some((l) => l.startsWith('Datasheet')), 'no datasheet line without datasheet fields');
+
+let tip = c.tooltip?.([{ parsed: { x: T0 - 5 * STEP } }]) ?? [];
+check(tip.some((l) => l.startsWith('Max heating (thermal):'))
+  && tip.some((l) => l.startsWith('Max cooling (thermal):')),
+`tooltip labels the bounds as thermal power (got ${JSON.stringify(tip)})`);
+
+// Tuning preview (forecast only) gets the same edges.
+c = fakeChart();
+charts.buildPowerChart(c, [], planned, [], price, histRoom, T0, { forecastOnly: true });
+for (const label of ['Heating Capacity', 'Cooling Capacity']) {
+  const d = dsOf(c, label);
+  check(d && d.borderWidth > 0 && d.borderColor !== 'transparent', `Tuning preview ${label} edge is visible`);
+  check(d && d.data.every((p) => p.x >= T0), `Tuning preview ${label} has no history`);
+}
+
+// Datasheet reference lines only when the fields exist.
+const sheetRoom = {
+  ...histRoom,
+  power_bounds_history: historyRows.map((r) => ({
+    ...r, datasheet_max_heating_power_W: 3600, datasheet_max_cooling_power_W: 1700,
+  })),
+  forecast: histRoom.forecast.map((e) => ({
+    ...e, datasheet_max_heating_power_W: 3500, datasheet_max_cooling_power_W: 1650,
+  })),
+};
+c = fakeChart();
+charts.buildPowerChart(c, measured, planned, [], price, sheetRoom, H0);
+const sheetHeat = dsOf(c, 'Datasheet Max Heating');
+const sheetCool = dsOf(c, 'Datasheet Max Cooling');
+check(sheetHeat && sheetHeat.borderDash?.length > 0 && sheetHeat.fill === false && sheetHeat.borderWidth <= 1,
+  'datasheet heating is a thin dashed line');
+check(sheetHeat && near(sheetHeat.data[0].y, 3.6) && near(sheetHeat.data.at(-1).y, 3.5), 'datasheet heating spans history and forecast');
+check(sheetCool && sheetCool.data.every((p) => p.y < 0), 'datasheet cooling is drawn below zero');
+check(SHADING_DATASET_LABELS.has('Datasheet Max Heating') && SHADING_DATASET_LABELS.has('Datasheet Max Cooling'),
+  'datasheet lines have no legend entry');
+check(c.rendered.limits.yMax >= 3.6 && c.rendered.limits.yMin <= -1.7, 'a nearby datasheet line fits on the axis');
+
+// A datasheet line far outside the reachable range does not squash the data.
+const farRoom = {
+  ...histRoom,
+  forecast: histRoom.forecast.map((e) => ({ ...e, datasheet_max_heating_power_W: 6300 })),
+};
+c = fakeChart();
+charts.buildPowerChart(c, measured, planned, [], price, farRoom, H0);
+check(dsOf(c, 'Datasheet Max Heating') && c.rendered.limits.yMax - hi <= 0.03 * span,
+  `a far datasheet line leaves the axis tight (yMax ${c.rendered.limits.yMax})`);
+tip = c.tooltip?.([{ parsed: { x: T0 } }]) ?? [];
+check(tip.includes('Datasheet max heating (thermal): 6.3 kW'), 'tooltip still gives the far datasheet value');
+
+// Refresh follows the history as well.
+c = fakeChart();
+charts.buildPowerChart(c, measured, planned, [], price, coolRoom, H0);
+c._chart = { data: { datasets: c.rendered.datasets }, options: { scales: { y: {} } }, update() {} };
+charts.updatePowerChartBounds(c, histRoom, H0);
+const refreshed = c._chart.data.datasets.find((d) => d.label === 'Heating Capacity').data;
+check(near(refreshed[0].y, historyRows[0].max_heating_power_W / 1000) && refreshed.length === 17,
+  'refresh draws the history from power_bounds_history');
+check(c._chart.options.scales.y.max - hi <= 0.03 * span, 'refresh uses the tight axis');
+
+// Without the array the history stays flat with the old 5 % axis.
+c = fakeChart();
+charts.buildPowerChart(c, measured, planned, [], price, { ...coolRoom, power_bounds_history: [] }, H0);
+const flat = dsOf(c, 'Heating Capacity').data;
+check(flat.length === 6 && flat[0].x === H0 && flat[0].y === flat[1].y, 'empty array keeps the flat history');
+const fHi = Math.max(...coolRoom.forecast.map((e) => e.max_heating_power_W)) / 1000;
+const fLo = -Math.max(...coolRoom.forecast.map((e) => e.max_cooling_power_W)) / 1000;
+check(near(c.rendered.limits.yMax, fHi + 0.05 * (fHi - fLo), 1e-9), 'empty array keeps the 5 % axis margin');
+
+// Electric heaters keep the rated corridor even when the backend sends the array.
+c = fakeChart();
+const heaterHist = {
+  ...heaterRoom,
+  power_bounds_history: historyRows.map((r) => ({ time: r.time, max_heating_power_W: 1500, max_cooling_power_W: 0 })),
+};
+charts.buildPowerChart(c, measured, [{ x: T0, y: 700 }], [], price, heaterHist, H0);
+const hc = dsOf(c, 'Heating Capacity').data;
+check(hc[0].x === H0 && hc[0].y === 1.5 && hc.length === 6 && !labels(c).includes('Cooling Capacity'),
+  'electric heater keeps the rated corridor');
+check(near(c.rendered.limits.yMax, 1.5 + 0.05 * 1.5) && near(c.rendered.limits.yMin, -0.05 * 1.5),
+  `electric heater keeps the 5 % axis (${c.rendered.limits.yMin}, ${c.rendered.limits.yMax})`);
+check(c.tooltip === null, 'electric heater has no extra tooltip lines');
+
+if (failures.length > 0) {
+  for (const f of failures) console.error('FAIL:', f);
+  process.exit(1);
+}
 
 console.log('panel_heat_pump_power harness: ok');

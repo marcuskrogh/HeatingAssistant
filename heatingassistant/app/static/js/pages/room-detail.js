@@ -1,4 +1,4 @@
-import { TimeSeriesChart, forecastToDataPoints, forecastToEnabledPoints } from '../components/time-series-chart.js?v=159';
+import { TimeSeriesChart, forecastToDataPoints, forecastToEnabledPoints } from '../components/time-series-chart.js?v=160';
 import { CHART_HEIGHT_PRIMARY, CHART_HEIGHT_SECONDARY } from '../components/chart-theme.js?v=157';
 import { createGauge, updateGauge } from '../components/gauge.js?v=127';
 import { createClimateCard } from '../components/climate-card.js?v=124';
@@ -42,8 +42,8 @@ import {
   computeYLimits,
   updatePowerChartBounds,
   powerGaugeBounds,
-} from '../charts/room-charts.js?v=160';
-import { loadChartsData } from './room-detail-history.js?v=147';
+} from '../charts/room-charts.js?v=161';
+import { loadChartsData } from './room-detail-history.js?v=148';
 
 // Fallback power-gauge span used until the room forecast supplies the actual
 // heating/cooling capacity for this room.

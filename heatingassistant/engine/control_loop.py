@@ -530,7 +530,13 @@ class ControlEngine(BuildMixin, PreviewMixin):
         return round(total, 1) if found else None
 
     def room_cooling_capacity(self, room: str, outdoor_temp: float) -> float | None:
-        """Cooling magnitude [W] at full cooling command. 0 when the room cannot cool."""
+        """Cooling magnitude [W] at full cooling command for ``room``.
+
+        Same quantity as the forecast trace's ``max_cooling_power_W``: the
+        absolute value of ``cooling_power`` when the source can cool, else 0.
+        ``None`` when the room has no source. Read-only; the planner does
+        not call this.
+        """
 
         total = 0.0
         found = False
@@ -538,8 +544,10 @@ class ControlEngine(BuildMixin, PreviewMixin):
             if str(source.room) != str(room):
                 continue
             found = True
+            if not getattr(source, "can_cool", False):
+                continue
             cooling = getattr(source, "cooling_power", None)
-            if not callable(cooling) or not getattr(source, "can_cool", False):
+            if not callable(cooling):
                 continue
             try:
                 total += abs(float(cooling(float(outdoor_temp))))

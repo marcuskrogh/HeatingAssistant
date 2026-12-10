@@ -6,14 +6,14 @@ import {
   forecastToDataPoints,
   forecastToEnabledPoints,
   sensorHistoriesToMinMaxSpan,
-} from '../components/time-series-chart.js?v=159';
+} from '../components/time-series-chart.js?v=160';
 import { entityValue, systemEntity } from '../utils.js?v=127';
 import {
   buildTemperatureChart,
   buildPowerChart,
   buildDisturbanceChart,
   extendDatasetToNow,
-} from '../charts/room-charts.js?v=160';
+} from '../charts/room-charts.js?v=161';
 
 function appendCurrentValue(dataPoints, state, entityId) {
   extendDatasetToNow(dataPoints, entityValue(state, entityId));

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Power bounds mock</title>
+  <link rel="stylesheet" href="/static/css/industrial.css">
+  <style>
+    body { margin: 0; padding: 12px; }
+    .mock-label { color: #9aa0a6; font: 12px sans-serif; margin: 0 0 8px; }
+    .grid-charts { gap: 16px; }
+  </style>
+</head>
+<body>
+  <p class="mock-label" id="label"></p>
+  <div class="grid-charts">
+    <div id="room"></div>
+    <div id="tuning"></div>
+  </div>
+  <script type="module">
+    import { TimeSeriesChart } from '/static/js/components/time-series-chart.js';
+    import { buildPowerChart } from '/static/js/charts/room-charts.js';
+    import { CHART_HEIGHT_SECONDARY } from '/static/js/components/chart-theme.js';
+    import { formatPowerKw } from '/static/js/utils.js';
+    import * as mock from '/mock.js';
+
+    const params = new URLSearchParams(location.search);
+    const room = params.get('room') === 'office' ? mock.office
+      : params.get('room') === 'living-room-datasheet' ? mock.livingRoomDatasheet
+        : params.get('room') === 'living-room-datasheet-near' ? mock.livingRoomDatasheetNear : mock.livingRoom;
+    document.getElementById('label').textContent = `${params.get('tag') ?? ''} · ${room.label} · mocked payload`;
+
+    const cfg = (title) => ({
+      title,
+      yLabel: 'kW',
+      yTickFormat: (v) => Number(v).toFixed(1),
+      yValueFormat: formatPowerKw,
+      y2: true,
+      y2Label: 'Price',
+      height: CHART_HEIGHT_SECONDARY,
+    });
+    const roomChart = new TimeSeriesChart(document.getElementById('room'), cfg('HEATING POWER & PRICE'));
+    buildPowerChart(
+      roomChart, room.powerHistory, room.powerForecast, mock.priceHistory, mock.priceForecast,
+      room.forecast, mock.WINDOW_START,
+    );
+    const tuningChart = new TimeSeriesChart(document.getElementById('tuning'), cfg('TUNING PREVIEW · HEATING POWER & PRICE'));
+    buildPowerChart(
+      tuningChart, [], room.powerForecast, [], mock.priceForecast, room.forecast, mock.WINDOW_START,
+      { forecastOnly: true },
+    );
+  </script>
+</body>
+</html>

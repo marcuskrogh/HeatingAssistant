@@ -48,6 +48,33 @@ def build_app_forecast_payload(
     carry ``delivered_thermal_power_W``, ``max_heating_power_W``,
     ``max_cooling_power_W``, ``electrical_power_W`` and ``cop`` when the plan
     has a power trace.
+
+    Power-bound contract (display). ``max_heating_power_W`` and
+    ``max_cooling_power_W`` are the *reachable* limits: the heat the
+    controller can command at ``u = 1`` and the cooling magnitude at
+    ``u = -1``. They come from ``room_capacity`` and ``room_cooling_capacity``,
+    the same functions as the forecast. On the meter-fit model those
+    functions already are the commandable limits.
+
+    When ``outdoor_history`` is given, each room gets
+    ``power_bounds_history``, oldest first, one point per stored outdoor
+    sample inside the plot window::
+
+        {"time": "...", "max_heating_power_W": 3010.5, "max_cooling_power_W": 1158.4}
+
+    Cooling is ``0`` when the room cannot cool. The key is omitted when
+    ``outdoor_history`` is omitted, so older callers keep today's payload.
+    An empty list is an empty array; the plot then keeps the flat history.
+
+    Optional datasheet references, added later without renaming or removing
+    the reachable fields, on each history point and on each forecast step
+    that has an outdoor temperature:
+
+        "datasheet_max_heating_power_W", "datasheet_max_cooling_power_W"
+
+    They appear only when ``room_datasheet_bounds(room, outdoor)`` returns
+    them. Absent means there is no separate datasheet envelope to draw.
+    The current source parameters are used for the whole history window.
     """
 
     now = now or datetime.now(timezone.utc)
@@ -243,6 +270,15 @@ def build_app_forecast_payload(
                 forecast.append(entry)
                 trajectory.append(last_temp)
 
+        if room_datasheet_bounds is not None:
+            for entry in forecast:
+                outdoor_value = entry.get("outdoor_temp")
+                if outdoor_value is None:
+                    continue
+                _merge_datasheet_bounds(
+                    entry, name, float(outdoor_value), room_datasheet_bounds
+                )
+
         room_block: dict[str, Any] = {
             "trajectory": trajectory,
             "forecast": forecast,
@@ -378,6 +414,12 @@ def _step_solar(schedule: list[Any], index: int, room_name: str) -> float | None
     return round(float(value), 1)
 
 
+_DATASHEET_BOUND_KEYS = (
+    "datasheet_max_heating_power_W",
+    "datasheet_max_cooling_power_W",
+)
+
+
 def _power_bounds_history(
     room_name: str,
     outdoor_history: list[Mapping[str, Any]],
@@ -385,7 +427,13 @@ def _power_bounds_history(
     room_cooling_capacity: Callable[[str, float], float | None] | None,
     room_datasheet_bounds: Callable[[str, float], Mapping[str, float] | None] | None,
 ) -> list[dict[str, Any]]:
-    """Reachable limits, plus optional datasheet reference watts."""
+    """Reachable heating and cooling limits at each stored outdoor sample.
+
+    ``max_heating_power_W`` is ``room_capacity`` (the forecast's heating
+    capacity). ``max_cooling_power_W`` is the cooling magnitude, 0 when the
+    room cannot cool. Optional datasheet keys are copied through unchanged
+    in name so a later envelope can fill them without reshaping the array.
+    """
 
     rows: list[dict[str, Any]] = []
     for sample in outdoor_history:
@@ -397,6 +445,8 @@ def _power_bounds_history(
         try:
             outdoor = float(sample.get("outdoor_temp"))
         except (TypeError, ValueError):
+            continue
+        if outdoor != outdoor:
             continue
         heating = _capacity_at({}, room_name, outdoor, room_capacity)
         if heating is None:
@@ -418,6 +468,8 @@ def _merge_datasheet_bounds(
     outdoor_temp: float,
     room_datasheet_bounds: Callable[[str, float], Mapping[str, float] | None] | None,
 ) -> None:
+    """Add optional datasheet reference watts. Existing keys are left as they are."""
+
     if room_datasheet_bounds is None:
         return
     try:
@@ -426,7 +478,7 @@ def _merge_datasheet_bounds(
         return
     if not isinstance(raw, Mapping):
         return
-    for key in ("datasheet_max_heating_power_W", "datasheet_max_cooling_power_W"):
+    for key in _DATASHEET_BOUND_KEYS:
         if key not in raw or raw[key] is None:
             continue
         try:
