@@ -105,6 +105,11 @@ for (const label of ['Heating Capacity', 'Cooling Capacity']) {
   assert(d.backgroundColor === 'rgba(229,115,115,0.12)', `${label} is shaded with the original colour`);
 }
 assert(dsOf(c, 'Heating Capacity').fill === 'end' && dsOf(c, 'Cooling Capacity').fill === 'start', 'shading fills toward the axis edges');
+for (const label of ['Heating Capacity', 'Cooling Capacity']) {
+  const d = dsOf(c, label);
+  assert(d.borderWidth === 0 && d.borderColor === 'transparent' && !(d.borderDash?.length),
+    `${label} is shade only, with no boundary line`);
+}
 const heatPts = dsOf(c, 'Heating Capacity').data;
 assert(heatPts.length === 5 && heatPts[2].y < heatPts[4].y, 'heating shade follows the time-varying max heating');
 assert(dsOf(c, 'Cooling Capacity').data.every((p) => p.y < 0), 'cooling shade is below zero');
@@ -196,8 +201,8 @@ check(hHeat.every((p, i) => i === 0 || p.x > hHeat[i - 1].x), 'heating bound is 
 
 for (const [label, fill] of [['Heating Capacity', 'end'], ['Cooling Capacity', 'start']]) {
   const d = dsOf(c, label);
-  check(d && d.borderWidth > 0 && d.borderWidth <= 1.5 && d.borderColor !== 'transparent',
-    `${label} has a thin visible edge (${d?.borderColor}, ${d?.borderWidth})`);
+  check(d && d.borderWidth === 0 && d.borderColor === 'transparent' && !(d.borderDash?.length),
+    `${label} is shade only, with no boundary line (${d?.borderColor}, ${d?.borderWidth})`);
   check(d && d.stepped === 'before' && d.fill === fill && d.backgroundColor === 'rgba(229,115,115,0.12)',
     `${label} keeps the stepped shading`);
   check(SHADING_DATASET_LABELS.has(label), `${label} has no legend entry`);
@@ -217,16 +222,17 @@ check(tip.some((l) => l.startsWith('Max heating (thermal):'))
   && tip.some((l) => l.startsWith('Max cooling (thermal):')),
 `tooltip labels the bounds as thermal power (got ${JSON.stringify(tip)})`);
 
-// Tuning preview (forecast only) gets the same edges.
+// Tuning preview (forecast only) shades the same bounds, with no edge.
 c = fakeChart();
 charts.buildPowerChart(c, [], planned, [], price, histRoom, T0, { forecastOnly: true });
 for (const label of ['Heating Capacity', 'Cooling Capacity']) {
   const d = dsOf(c, label);
-  check(d && d.borderWidth > 0 && d.borderColor !== 'transparent', `Tuning preview ${label} edge is visible`);
+  check(d && d.borderWidth === 0 && d.borderColor === 'transparent' && d.backgroundColor === 'rgba(229,115,115,0.12)',
+    `Tuning preview ${label} is shade only`);
   check(d && d.data.every((p) => p.x >= T0), `Tuning preview ${label} has no history`);
 }
 
-// Datasheet reference lines only when the fields exist.
+// Datasheet values stay off the plot. The axis and tooltip still use them.
 const sheetRoom = {
   ...histRoom,
   power_bounds_history: historyRows.map((r) => ({
@@ -238,15 +244,9 @@ const sheetRoom = {
 };
 c = fakeChart();
 charts.buildPowerChart(c, measured, planned, [], price, sheetRoom, H0);
-const sheetHeat = dsOf(c, 'Datasheet Max Heating');
-const sheetCool = dsOf(c, 'Datasheet Max Cooling');
-check(sheetHeat && sheetHeat.borderDash?.length > 0 && sheetHeat.fill === false && sheetHeat.borderWidth <= 1,
-  'datasheet heating is a thin dashed line');
-check(sheetHeat && near(sheetHeat.data[0].y, 3.6) && near(sheetHeat.data.at(-1).y, 3.5), 'datasheet heating spans history and forecast');
-check(sheetCool && sheetCool.data.every((p) => p.y < 0), 'datasheet cooling is drawn below zero');
-check(SHADING_DATASET_LABELS.has('Datasheet Max Heating') && SHADING_DATASET_LABELS.has('Datasheet Max Cooling'),
-  'datasheet lines have no legend entry');
-check(c.rendered.limits.yMax >= 3.6 && c.rendered.limits.yMin <= -1.7, 'a nearby datasheet line fits on the axis');
+check(!dsOf(c, 'Datasheet Max Heating') && !dsOf(c, 'Datasheet Max Cooling'),
+  'datasheet bounds are not drawn as line series');
+check(c.rendered.limits.yMax >= 3.6 && c.rendered.limits.yMin <= -1.7, 'a nearby datasheet value still fits on the axis');
 
 // A datasheet line far outside the reachable range does not squash the data.
 const farRoom = {
@@ -255,8 +255,8 @@ const farRoom = {
 };
 c = fakeChart();
 charts.buildPowerChart(c, measured, planned, [], price, farRoom, H0);
-check(dsOf(c, 'Datasheet Max Heating') && c.rendered.limits.yMax - hi <= 0.03 * span,
-  `a far datasheet line leaves the axis tight (yMax ${c.rendered.limits.yMax})`);
+check(!dsOf(c, 'Datasheet Max Heating') && c.rendered.limits.yMax - hi <= 0.03 * span,
+  `a far datasheet value leaves the axis tight and is not drawn (yMax ${c.rendered.limits.yMax})`);
 tip = c.tooltip?.([{ parsed: { x: T0 } }]) ?? [];
 check(tip.includes('Datasheet max heating (thermal): 6.3 kW'), 'tooltip still gives the far datasheet value');
 
@@ -292,6 +292,40 @@ check(hc[0].x === H0 && hc[0].y === 1.5 && hc.length === 6 && !labels(c).include
 check(near(c.rendered.limits.yMax, 1.5 + 0.05 * 1.5) && near(c.rendered.limits.yMin, -0.05 * 1.5),
   `electric heater keeps the 5 % axis (${c.rendered.limits.yMin}, ${c.rendered.limits.yMax})`);
 check(c.tooltip === null, 'electric heater has no extra tooltip lines');
+
+// A refresh drops a datasheet line left on the chart and keeps the shade.
+c = fakeChart();
+charts.buildPowerChart(c, measured, planned, [], price, sheetRoom, H0);
+c._chart = { data: { datasets: c.rendered.datasets }, options: { scales: { y: {} } }, update() {} };
+c._chart.data.datasets.push({
+  label: 'Datasheet Max Heating',
+  data: [{ x: T0, y: 3.6 }],
+  borderWidth: 1,
+  borderDash: [4, 4],
+  borderColor: 'red',
+});
+charts.updatePowerChartBounds(c, sheetRoom, H0);
+check(!c._chart.data.datasets.some((d) => String(d.label).startsWith('Datasheet')),
+  'refresh removes a datasheet limit line');
+const shaded = c._chart.data.datasets.find((d) => d.label === 'Heating Capacity');
+check(shaded && shaded.borderWidth === 0 && shaded.backgroundColor === 'rgba(229,115,115,0.12)'
+  && shaded.fill === 'end',
+  'refresh keeps the heating shade and no stroke');
+
+// Comfort-band limits on the temperature chart are shade only.
+c = fakeChart();
+const band = [{ x: T0, y: 22 }, { x: T0 + STEP, y: 23 }];
+const bandLo = [{ x: T0, y: 18 }, { x: T0 + STEP, y: 19 }];
+charts.buildTemperatureChart(
+  c, [], [], [], [], [{ x: T0, y: 21 }], [], [], band, [], bandLo, null,
+  { forecastOnly: true },
+);
+for (const [label, side] of [['Constraint Upper', 'below'], ['Constraint Lower', 'above']]) {
+  const d = dsOf(c, label);
+  check(d && d.borderWidth === 0 && d.borderColor === 'transparent' && !(d.borderDash?.length),
+    `${label} is shade only (${d?.borderColor}, ${d?.borderWidth})`);
+  check(d && d.fill && d.fill[side] === 'rgba(229,115,115,0.12)', `${label} keeps its shade`);
+}
 
 if (failures.length > 0) {
   for (const f of failures) console.error('FAIL:', f);

@@ -113,20 +113,23 @@ export function buildTemperatureChart(
   // spanGaps: false ensures that null points (off/disabled periods) create breaks
   // in the line and fill rather than bridging across them.
   if (combinedUpper.length > 0) {
-    datasets.push(
-      makeDataset('Constraint Upper', combinedUpper, 'transparent', {
-        borderWidth: 0, pointRadius: 0, stepped: 'before', spanGaps: false,
-        fill: { target: 'end', above: 'transparent', below: 'rgba(229,115,115,0.12)' },
-      })
-    );
+    const upper = makeDataset('Constraint Upper', combinedUpper, 'transparent', {
+      borderWidth: 0, pointRadius: 0, stepped: 'before', spanGaps: false,
+      fill: { target: 'end', above: 'transparent', below: 'rgba(229,115,115,0.12)' },
+    });
+    // makeDataset treats a width of 0 as missing (`|| 1.5`); the band is shade only.
+    upper.borderWidth = 0;
+    upper.borderDash = [];
+    datasets.push(upper);
   }
   if (combinedLower.length > 0) {
-    datasets.push(
-      makeDataset('Constraint Lower', combinedLower, 'transparent', {
-        borderWidth: 0, pointRadius: 0, stepped: 'before', spanGaps: false,
-        fill: { target: 'start', above: 'rgba(229,115,115,0.12)', below: 'transparent' },
-      })
-    );
+    const lower = makeDataset('Constraint Lower', combinedLower, 'transparent', {
+      borderWidth: 0, pointRadius: 0, stepped: 'before', spanGaps: false,
+      fill: { target: 'start', above: 'rgba(229,115,115,0.12)', below: 'transparent' },
+    });
+    lower.borderWidth = 0;
+    lower.borderDash = [];
+    datasets.push(lower);
   }
 
   if (sensorSpan && sensorSpan.min.length > 0 && sensorSpan.max.length > 0) {
@@ -251,8 +254,9 @@ function stepValueAt(points, t) {
 }
 
 /**
- * Datasheet reference lines [kW] over history and forecast, only where the
- * optional ``datasheet_max_*_power_W`` fields exist.  Empty arrays otherwise.
+ * Datasheet bound values [kW] over history and forecast, only where the
+ * optional ``datasheet_max_*_power_W`` fields exist.  Used for the tooltip and
+ * the axis.  Empty arrays otherwise.  Not drawn.
  */
 function datasheetPoints(roomForecast, history, forecastOnly) {
   const heating = forecastOnly ? [] : [...(history?.sheetHeating ?? [])];
@@ -389,15 +393,13 @@ function resolveHeatingPlotMaxKw(roomForecast) {
 /** Power-axis padding when the reachable bounds over history are known. */
 const TIGHT_POWER_MARGIN = 0.02;
 /**
- * Largest stretch of the axis for a datasheet line, as a fraction of the
- * reachable span.  A datasheet line further out is left off the plot rather
- * than squash the data.
+ * Largest stretch of the axis for a datasheet bound, as a fraction of the
+ * reachable span.  A datasheet value further out is left off the axis rather
+ * than squash the data.  The value is not drawn; it stays in the tooltip.
  */
 const DATASHEET_AXIS_STRETCH = 0.15;
 
 const BOUND_SHADE = 'rgba(229,115,115,0.12)';
-const BOUND_EDGE = 'rgba(229,115,115,0.7)';
-const DATASHEET_LINE = 'rgba(229,115,115,0.55)';
 
 /** Smallest and largest y over several point arrays, or ``null`` when there is none. */
 function yExtent(series) {
@@ -417,7 +419,7 @@ function yExtent(series) {
  * Y limits [kW] for the power axis.
  *
  * A heat pump with ``power_bounds_history`` fits the reachable bounds over
- * history and forecast with a small margin; a datasheet line may stretch the
+ * history and forecast with a small margin; a datasheet value may stretch the
  * axis by at most ``DATASHEET_AXIS_STRETCH`` of the reachable span.  A heat pump
  * without the array keeps the forecast limits with the default margin; other
  * rooms keep the rated bounds.
@@ -428,8 +430,8 @@ function powerYLimits(powerSeries, roomForecast, trace, capacity = null, sheet =
     const span = reach.hi - reach.lo || 1;
     const extra = yExtent([sheet?.heating, sheet?.cooling]);
     const cap = DATASHEET_AXIS_STRETCH * span;
-    // A datasheet line within the stretch is fitted; one further out is left
-    // off the plot (its value stays in the tooltip) so the axis stays tight.
+    // A datasheet value within the stretch is fitted; one further out is left
+    // off the axis (its value stays in the tooltip) so the axis stays tight.
     const hi = extra && extra.hi <= reach.hi + cap ? Math.max(reach.hi, extra.hi) : reach.hi;
     const lo = extra && extra.lo >= reach.lo - cap ? Math.min(reach.lo, extra.lo) : reach.lo;
     return computeYLimits([], [hi, lo], TIGHT_POWER_MARGIN);
@@ -448,37 +450,41 @@ function powerYLimits(powerSeries, roomForecast, trace, capacity = null, sheet =
 }
 
 /**
- * Bound dataset: a thin stepped edge plus the light shade from the bound to the
- * axis edge (the infeasible region).  Hidden from the legend and tooltip.
+ * Bound dataset: light shade from the bound to the axis edge (the infeasible
+ * region), with no stroke.  Hidden from the legend and tooltip.
+ *
+ * ``makeDataset`` treats a width of 0 as missing (``|| 1.5``), so the width is
+ * set again after the dataset is built.
  */
 function capacityDataset(label, points, fill) {
-  return makeDataset(label, points, BOUND_EDGE, {
+  const dataset = makeDataset(label, points, 'transparent', {
     fill,
     backgroundColor: BOUND_SHADE,
-    borderWidth: 1,
+    borderWidth: 0,
     pointRadius: 0,
     pointHoverRadius: 0,
     tension: 0,
     stepped: 'before',
     order: 10,
   });
+  dataset.borderWidth = 0;
+  dataset.borderDash = [];
+  return dataset;
 }
 
-/** Thin dashed datasheet reference line.  Hidden from the legend and tooltip. */
-function datasheetDataset(label, points) {
-  return makeDataset(label, points, DATASHEET_LINE, {
-    borderWidth: 1,
-    borderDash: [4, 4],
-    pointRadius: 0,
-    pointHoverRadius: 0,
-    stepped: 'before',
-    order: 11,
-  });
+/** Drop a limit line series if an earlier render added one. */
+function dropLimitLines(ds) {
+  for (let i = ds.length - 1; i >= 0; i -= 1) {
+    if (ds[i].label === 'Datasheet Max Heating' || ds[i].label === 'Datasheet Max Cooling') {
+      ds.splice(i, 1);
+    }
+  }
 }
 
 /**
  * Everything the power chart draws for the bounds: the reachable bound points,
- * the datasheet lines, whether the axis is fitted tightly, and the tooltip.
+ * whether the axis is fitted tightly, the datasheet values (tooltip and axis
+ * only), and the tooltip.
  */
 function powerBounds(roomForecast, windowStart, forecastOnly) {
   const trace = heatPumpTrace(roomForecast);
@@ -523,8 +529,7 @@ export function updatePowerChartBounds(chart, roomForecast, windowStart) {
 
   upsertDataset(ds, 'Heating Capacity', capacity.heating, (l, p) => capacityDataset(l, p, 'end'));
   upsertDataset(ds, 'Cooling Capacity', capacity.cooling, (l, p) => capacityDataset(l, p, 'start'));
-  upsertDataset(ds, 'Datasheet Max Heating', sheet.heating, datasheetDataset);
-  upsertDataset(ds, 'Datasheet Max Cooling', sheet.cooling, datasheetDataset);
+  dropLimitLines(ds);
 
   if (chart.setTooltipAfterBody) chart.setTooltipAfterBody(tooltip);
 
@@ -578,17 +583,15 @@ export function buildPowerChart(
     }),
   );
 
-  // Dynamic capacity corridor: thin stepped bound edges whose fill extends to
-  // the axis edge so infeasible regions are shaded.  Only shade the cooling
-  // bound when the room has cooling capacity.
+  // Dynamic capacity corridor: invisible bounds whose fill extends to the
+  // axis edge so infeasible regions are shaded, with no boundary line.  Only
+  // shade the cooling bound when the room has cooling capacity.
   if (capacity.heating.length > 0) {
     datasets.push(capacityDataset('Heating Capacity', capacity.heating, 'end'));
   }
   if (capacity.cooling.length > 0) {
     datasets.push(capacityDataset('Cooling Capacity', capacity.cooling, 'start'));
   }
-  if (sheet.heating.length > 0) datasets.push(datasheetDataset('Datasheet Max Heating', sheet.heating));
-  if (sheet.cooling.length > 0) datasets.push(datasheetDataset('Datasheet Max Cooling', sheet.cooling));
   if (chart.setTooltipAfterBody) chart.setTooltipAfterBody(tooltip);
 
   chart.render(datasets, { yMin, yMax, y2Min: priceMin, y2Max: priceMax });

@@ -133,8 +133,8 @@ def test_room_charts_import_cache_bust() -> None:
             disturb = disturb[:next_export]
         outdoor_hist = _dataset_block(disturb, "Outdoor Temperature")
         _assert_solid_history_line(outdoor_hist, colour="#90a4ae")
-        assert "room-charts.js?v=161" in room_detail
-        assert "room-charts.js?v=161" in mpc_preview
+        assert "room-charts.js?v=162" in room_detail
+        assert "room-charts.js?v=162" in mpc_preview
         assert "mpc-preview-charts.js?v=160" in tuning
         assert "industrial-dashboard.js?v=179" in index
         assert "return '179'" in dashboard
