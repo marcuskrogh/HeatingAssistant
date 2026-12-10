@@ -148,7 +148,9 @@ def test_concurrent_runtime_state_saves_do_not_raise(tmp_path: Path) -> None:
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=10)
+        # Coverage instrumentation makes the locked state write slower than
+        # a bare run. The sibling NMPC join above uses the same allowance.
+        thread.join(timeout=30)
         assert not thread.is_alive()
     assert errors == []
     assert (tmp_path / "state.json").is_file()
