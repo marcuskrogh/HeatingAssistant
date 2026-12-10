@@ -1,7 +1,7 @@
 import { CHART_HEIGHT_SECONDARY } from './chart-theme.js?v=157';
 import { alignPlotBoxPlugin } from './chart-align.js?v=158';
 
-/** Dataset labels used only for shaded regions — hidden from legend and tooltip. */
+/** Dataset labels for shaded regions and reference lines — hidden from legend and tooltip. */
 export const SHADING_DATASET_LABELS = new Set([
   'Constraint Upper',
   'Constraint Lower',
@@ -9,6 +9,8 @@ export const SHADING_DATASET_LABELS = new Set([
   'Sensor Range',
   'Heating Capacity',
   'Cooling Capacity',
+  'Datasheet Max Heating',
+  'Datasheet Max Cooling',
 ]);
 
 /** Touch-first or narrow viewports — Chart.js tap tooltips are sticky and obscure plots. */
