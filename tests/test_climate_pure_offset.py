@@ -118,8 +118,9 @@ def test_positive_fraction_ignores_room_above_setpoint() -> None:
 
 def test_heat_pump_switch_and_number_payloads_are_unchanged() -> None:
     hp = _heat_pump()
+    off = _payload(hp, 0.0, room=20.0, setpoint=21.0, internal=21.0, outdoor=-2.0)
+    assert off == {"hvac_mode": "off"}
     for fraction, temperature in (
-        (0.0, 21.0),
         (3e-6, 21.0),
         (5.4e-4, 21.0),
         (0.88, hp.target_temperature(0.88, 21.0)),

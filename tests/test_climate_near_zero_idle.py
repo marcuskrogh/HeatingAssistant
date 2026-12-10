@@ -98,7 +98,18 @@ def test_threshold_boundary_keeps_the_pure_offset() -> None:
 
 def test_heat_pump_switch_and_number_are_unchanged() -> None:
     hp = HeatPump("Heat pump", "Living Room", max_power=9000.0, hvac_mode="heat")
-    for fraction in (0.0, 3e-6, 0.05, 0.1, 0.88):
+    zero = climate_write_payload(
+        hp,
+        0.0,
+        enabled=True,
+        internal_temp=21.0,
+        outdoor_temp=-2.0,
+        room_temp=20.0,
+        room_setpoint=21.0,
+        supported_modes=["heat", "off"],
+    )
+    assert zero == {"hvac_mode": "off"}
+    for fraction in (3e-6, 0.05, 0.1, 0.88):
         command = climate_write_payload(
             hp,
             fraction,
@@ -109,6 +120,7 @@ def test_heat_pump_switch_and_number_are_unchanged() -> None:
             room_setpoint=21.0,
             supported_modes=["heat", "off"],
         )
+        assert command["hvac_mode"] == "heat"
         assert command["temperature"] == pytest.approx(
             hp.target_temperature(fraction, 21.0, -2.0)
         )
