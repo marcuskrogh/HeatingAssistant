@@ -22,6 +22,7 @@ from heatingassistant.app.system_health import evaluate_system_health
 from heatingassistant.app.id_history_health import evaluate_id_history_health
 from heatingassistant.app.actuation import (
     climate_write_payload,
+    hold_hvac_mode,
     coerce_climate_attrs,
     number_write_payload,
     switch_write_payload,
@@ -1452,6 +1453,34 @@ class HeatingRuntime(
             },
         }
 
+    def _plot_outdoor_history(self) -> list[dict[str, Any]]:
+        """Outdoor samples in the plot window, oldest first. Current parameters apply."""
+
+        hours = self.options.get(const.CONF_PLOT_HISTORY_HOURS, const.DEFAULT_PLOT_HISTORY_HOURS)
+        try:
+            window_s = max(0.0, float(hours)) * 3600.0
+        except (TypeError, ValueError):
+            window_s = float(const.DEFAULT_PLOT_HISTORY_HOURS) * 3600.0
+        end = time.time()
+        entity = "sensor.heating_assistant_outdoor_temperature_measured"
+        samples = self.history(entity_ids=[entity], start_ts=end - window_s, end_ts=end).get(entity, [])
+        points: list[dict[str, Any]] = []
+        for sample in samples:
+            try:
+                outdoor = float(sample["s"])
+                lu = float(sample["lu"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if outdoor != outdoor:
+                continue
+            points.append(
+                {
+                    "time": datetime.fromtimestamp(lu, tz=timezone.utc).isoformat(),
+                    "outdoor_temp": outdoor,
+                }
+            )
+        return points
+
     def forecasts(self, plot_forecast_hours: float | None = None) -> dict[str, Any]:
         """Return MPC trajectories for Ingress plots (SWD-277/278)."""
 
@@ -1481,6 +1510,7 @@ class HeatingRuntime(
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
             room_capacity=self.control_engine.room_heating_capacity,
             room_cooling_capacity=self.control_engine.room_cooling_capacity,
+            room_datasheet_bounds=self.control_engine.room_datasheet_bounds,
             outdoor_history=self._plot_outdoor_history(),
             control_trajectory=trajectory,
         )
@@ -1588,46 +1618,10 @@ class HeatingRuntime(
             room_power_meta=self.control_engine.room_power_meta(outdoor_temp),
             room_capacity=self.control_engine.room_heating_capacity,
             room_cooling_capacity=self.control_engine.room_cooling_capacity,
+            room_datasheet_bounds=self.control_engine.room_datasheet_bounds,
             outdoor_history=self._plot_outdoor_history(),
             control_trajectory=trajectory,
         )
-
-    def _plot_outdoor_history(self) -> list[dict[str, Any]]:
-        """Outdoor samples inside the plot window, oldest first.
-
-        Read from the stored plot history of
-        ``sensor.heating_assistant_outdoor_temperature_measured``. The bounds
-        use the source parameters configured now for every sample.
-        """
-
-        hours = self.options.get(const.CONF_PLOT_HISTORY_HOURS, const.DEFAULT_PLOT_HISTORY_HOURS)
-        try:
-            window_s = max(0.0, float(hours)) * 3600.0
-        except (TypeError, ValueError):
-            window_s = float(const.DEFAULT_PLOT_HISTORY_HOURS) * 3600.0
-        end = time.time()
-        entity = "sensor.heating_assistant_outdoor_temperature_measured"
-        samples = self.history(
-            entity_ids=[entity],
-            start_ts=end - window_s,
-            end_ts=end,
-        ).get(entity, [])
-        points: list[dict[str, Any]] = []
-        for sample in samples:
-            try:
-                outdoor = float(sample["s"])
-                lu = float(sample["lu"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            if outdoor != outdoor:
-                continue
-            points.append(
-                {
-                    "time": datetime.fromtimestamp(lu, tz=timezone.utc).isoformat(),
-                    "outdoor_temp": outdoor,
-                }
-            )
-        return points
 
     def start_preview_job(
         self,
@@ -2966,7 +2960,7 @@ class HeatingRuntime(
                 "temperature": base + (3.0 * float(fraction)),
             }
 
-        return climate_write_payload(
+        payload = climate_write_payload(
             source,
             fraction,
             enabled=enabled,
@@ -2976,6 +2970,24 @@ class HeatingRuntime(
             room_setpoint=float(room_setpoint) if room_setpoint is not None else None,
             supported_modes=supported,
         )
+        key = ""
+        if source_cfg is not None:
+            tag = source_cfg.get("output_tag") or source_cfg.get("name")
+            key = str(tag) if tag else ""
+        held = getattr(self, "_hvac_hold", None)
+        if held is None:
+            held = {}
+            self._hvac_hold = held
+        previous, since = held.get(key, (None, 0.0))
+        now = getattr(self, "_active_tick_now", None)
+        if now is None:
+            now = self._clock()
+        payload, mode, since = hold_hvac_mode(
+            payload, previous_mode=previous, since=float(since), now=float(now)
+        )
+        if mode is not None:
+            held[key] = (mode, since)
+        return payload
 
     def _heat_source_object(
         self, source_cfg: Mapping[str, Any] | None

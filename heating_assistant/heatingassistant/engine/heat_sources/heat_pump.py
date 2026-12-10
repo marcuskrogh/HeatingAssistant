@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import math
-from typing import Optional
+from typing import Any, Dict, Mapping, Optional
 
 from .base import HeatSource, _T_SUPPLY_K, _soft_ceiling
+from .datasheet_hp import DatasheetHeatPumpModel
+
+_LOGGER = logging.getLogger(__name__)
 
 # Clamp on the electrical outdoor factor f(T), so a linear fit cannot go
 # negative in mild weather or run away in a cold snap.
@@ -116,6 +120,7 @@ class HeatPump(HeatSource):
         emitter_time_constant: float = 0.0,
         min_load_fraction: float = 0.0,
         elec_temp_coeff: float = 0.0,
+        datasheet: Optional[Mapping[str, Any]] = None,
     ) -> None:
         # Phase 1 B2 default τ_em = 0 at the class level — the
         # commanded fraction reaches the thermal node instantly.
@@ -146,6 +151,10 @@ class HeatPump(HeatSource):
         # power. Clamped to [0, 0.95] so the command keeps some authority.
         self.min_load_fraction = max(0.0, min(0.95, float(min_load_fraction)))
         self.elec_temp_coeff = _finite_or_zero(elec_temp_coeff)
+        # Datasheet mode (capacity curve + load-dependent COP); None = rated model.
+        self._ds: Optional[DatasheetHeatPumpModel] = None
+        self.datasheet: Dict[str, Any] = {}
+        self._set_datasheet(datasheet)
 
         # Precomputed constants (cop_rated is fixed at construction time)
         self._electric_max: float = max_power / cop_rated if cop_rated > 0 else 0.0
@@ -165,6 +174,7 @@ class HeatPump(HeatSource):
         min_load_fraction: Optional[float] = None,
         hvac_mode: Optional[str] = None,
         elec_temp_coeff: Optional[float] = None,
+        datasheet: Optional[Mapping[str, Any]] = None,
     ) -> None:
         """Change the rated heat model and re-derive every cached constant.
 
@@ -185,6 +195,12 @@ class HeatPump(HeatSource):
             mode = str(hvac_mode)
             if mode in ("heat", "heat_cool", "cool"):
                 self.hvac_mode = mode
+        if datasheet is not None:
+            # An empty mapping switches datasheet mode off (revert to rated model).
+            self._set_datasheet(datasheet)
+        elif self._ds is not None and (cop_rated is not None or cop_temp_ref is not None):
+            # The COP anchor moved: rebuild the datasheet model around it.
+            self._set_datasheet(dict(self.datasheet))
         self._electric_max = (
             self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
         )
@@ -193,6 +209,177 @@ class HeatPump(HeatSource):
             self.cop_rated * max(_T_SUPPLY_K - _t_ref_k, 1.0) / _T_SUPPLY_K
         )
         self._recompute_gains()
+
+    def _set_datasheet(self, datasheet: Optional[Mapping[str, Any]]) -> None:
+        """Build the datasheet model from config keys (see ``datasheet_hp``).
+
+        Keys: ``capacity_curve`` ([[T_out, W], ...], required), ``cop_rated_heat``
+        (W, heat at which ``cop_rated`` is rated), ``cop_rating_indoor``,
+        ``cop_indoor_temp``, ``cop_approach_k_per_kw``, ``cop_aux_power``,
+        ``min_heat``, ``cycling_degradation``. ``cop_rated`` and
+        ``cop_temp_ref`` are the source's own keys.
+
+        Measured actuation (optional): ``command_share_zero`` and
+        ``command_share_full`` are the shares of the maximum electrical power
+        at the COP reference temperature (``cop_temp_ref``) that the unit draws
+        at command 0 and at command 1. Without them the command is the share
+        itself (0 to 1). With them the command is a share of the
+        setpoint-offset range (offset = ``delta_sat`` x command, linear) and
+        the electrical draw is::
+
+            P_el = min(P_el_max(T_out),
+                       (1 + elec_temp_coeff (cop_temp_ref - T_out))
+                       (s0 + (s1 - s0) u) P_el_max(cop_temp_ref))
+
+        so the unit keeps drawing ``s0`` at command 0 (it cannot be told to
+        draw less while it heats) and draws more when it is colder outside
+        (``elec_temp_coeff``, measured 0.096 per K), never more than its
+        rated maximum at that outdoor temperature.
+        """
+        self._share0, self._share1 = 0.0, 1.0
+        if not datasheet or not datasheet.get("capacity_curve"):
+            self._ds = None
+            self.datasheet = {}
+            return
+        d = dict(datasheet)
+        try:
+            self._ds = self._build_datasheet(d)
+        except (TypeError, ValueError, KeyError, IndexError) as err:
+            _LOGGER.warning("%s: datasheet model ignored (%s); using the rated model", self.name, err)
+            self._ds = None
+            self.datasheet = {}
+            return
+        self._set_command_shares(d.get("command_share_zero"), d.get("command_share_full"))
+        self.datasheet = {
+            "capacity_curve": [list(pt) for pt in self._ds.capacity_curve],
+            "cop_rated_heat": self._ds.cop_rated_heat,
+            "cop_rating_indoor": self._ds.cop_rating_indoor,
+            "cop_indoor_temp": self._ds.indoor_temp,
+            "cop_approach_k_per_kw": self._ds.approach,
+            "cop_aux_power": self._ds.aux_power,
+            "min_heat": self._ds.min_heat,
+            "cycling_degradation": self._ds.cd,
+        }
+        if self.measured_actuation:
+            self.datasheet["command_share_zero"] = self._share0
+            self.datasheet["command_share_full"] = self._share1
+        # The unit runs down to the first datasheet point.
+        self.min_outdoor_temp = min(self.min_outdoor_temp, self._ds.capacity_curve[0][0])
+
+    def _build_datasheet(self, d: Mapping[str, Any]) -> DatasheetHeatPumpModel:
+        return DatasheetHeatPumpModel(
+            d["capacity_curve"],
+            cop_rated=float(self.cop_rated),
+            cop_rated_heat=float(d.get("cop_rated_heat", self.max_power)),
+            cop_temp_ref=float(self.cop_temp_ref),
+            cop_rating_indoor=float(d.get("cop_rating_indoor", 20.0)),
+            indoor_temp=float(d.get("cop_indoor_temp", 20.0)),
+            approach_k_per_kw=float(d.get("cop_approach_k_per_kw", 8.137)),
+            aux_power=float(d.get("cop_aux_power", 113.9)),
+            min_heat=float(d.get("min_heat", 1000.0)),
+            cycling_degradation=float(d.get("cycling_degradation", 0.25)),
+        )
+
+    def _set_command_shares(self, zero: Any, full: Any) -> None:
+        """Measured actuation map (see ``_set_datasheet``); invalid values leave the literal map."""
+        try:
+            s0 = 0.0 if zero is None else float(zero)
+            s1 = 1.0 if full is None else float(full)
+        except (TypeError, ValueError):
+            return
+        if math.isfinite(s0) and math.isfinite(s1) and 0.0 <= s0 < s1 <= 1.0:
+            self._share0, self._share1 = s0, s1
+
+    @property
+    def uses_datasheet(self) -> bool:
+        return self._ds is not None
+
+    @property
+    def measured_actuation(self) -> bool:
+        """True when the command is a share of the setpoint-offset range (linear in offset)."""
+        return self._ds is not None and (self._share0 > 0.0 or self._share1 < 1.0)
+
+    def command_share(self, u: float) -> float:
+        """Share of the reference maximum electrical power at heating command ``u``.
+
+        ``u = 0`` is off. ``command_share_zero`` is the MEASURED draw at a 0 K
+        offset while the unit stayed on. It is stored and is not a floor and
+        not a dead band. Authority at ``u = 1`` is ``command_share_full``.
+        """
+        u = min(1.0, max(0.0, float(u)))
+        return self._share1 * u
+
+    def _temp_factor(self, outdoor_temp: float) -> float:
+        """Electrical-draw multiplier of the measured actuation (1 at ``cop_temp_ref``, more when colder)."""
+        return max(0.2, 1.0 + self.elec_temp_coeff * (self.cop_temp_ref - float(outdoor_temp)))
+
+    def _p_command(self, u: float, outdoor_temp: float) -> float:
+        """Electrical draw [W] at heating command ``u`` (datasheet mode)."""
+        ds = self._ds
+        if not self.measured_actuation:
+            return min(1.0, max(0.0, float(u))) * ds.p_el_max(outdoor_temp)
+        p = self._temp_factor(outdoor_temp) * self.command_share(u) * ds.p_el_max(self.cop_temp_ref)
+        return min(p, ds.p_el_max(outdoor_temp))
+
+    def _p_command_capped(self, u: float, outdoor_temp: float) -> bool:
+        if not self.measured_actuation:
+            return False
+        p = self._temp_factor(outdoor_temp) * self.command_share(u) * self._ds.p_el_max(self.cop_temp_ref)
+        return p >= self._ds.p_el_max(outdoor_temp)
+
+    def _command_from_power(self, power: float, outdoor_temp: float) -> float:
+        """Heating command in [0, 1] that draws ``power`` W (inverse of :meth:`_p_command`)."""
+        ds = self._ds
+        if not self.measured_actuation:
+            pmax = ds.p_el_max(outdoor_temp)
+            return min(1.0, max(0.0, power / pmax)) if pmax > 0.0 else 0.0
+        share = power / (self._temp_factor(outdoor_temp) * ds.p_el_max(self.cop_temp_ref))
+        if self._share1 <= 0.0:
+            return 0.0
+        return min(1.0, max(0.0, share / self._share1))
+
+    def electrical_max(self, outdoor_temp: float) -> float:
+        """Electrical draw [W] at full heating command at this outdoor temperature."""
+        if self._ds is not None:
+            return self._ds.p_el_max(outdoor_temp)
+        return self._electric_max * self.elec_temp_factor(outdoor_temp)
+
+    def heat_slope(self, u: float, outdoor_temp: float) -> float:
+        """dQ/du [W] of heating at command ``u`` (>= 0) and outdoor temperature."""
+        if outdoor_temp < self.min_outdoor_temp:
+            return 0.0
+        if self._ds is not None:
+            if self._p_command_capped(u, outdoor_temp):
+                return 0.0
+            p = self._p_command(u, outdoor_temp)
+            dp_du = (
+                self._share1 * self._temp_factor(outdoor_temp)
+                * self._ds.p_el_max(self.cop_temp_ref)
+                if self.measured_actuation
+                else self._ds.p_el_max(outdoor_temp)
+            )
+            return self.heating_efficiency * dp_du * self._ds.dheat_dp(p, outdoor_temp)
+        return self.thermal_power(1.0, outdoor_temp) - self.thermal_power(0.0, outdoor_temp)
+
+    def command_for_heat(self, heat: float, outdoor_temp: float) -> float:
+        """Heating command [0, 1] that delivers ``heat`` W (inverse of the plant)."""
+        heat = max(0.0, float(heat))
+        if self._ds is not None:
+            p_max = self._ds.p_el_max(outdoor_temp)
+            if p_max <= 0.0:
+                return 0.0
+            q_cap = min(
+                self._ds.q_max(outdoor_temp),
+                self._ds.heat_from_p(self._p_command(1.0, outdoor_temp), outdoor_temp),
+            )
+            q = min(heat / max(self.heating_efficiency, 1e-9), q_cap)
+            return self._command_from_power(self._ds.p_el(q, outdoor_temp), outdoor_temp)
+        cap = self.heating_capacity(outdoor_temp)
+        if cap <= 0.0:
+            return 0.0
+        m = self.command_floor
+        share = min(1.0, heat / cap)
+        return max(0.0, (share - m) / (1.0 - m)) if m > 0.0 else share
 
     def _recompute_gains(self) -> None:
         """Re-derive cached thermal-output constants."""
@@ -209,6 +396,11 @@ class HeatPump(HeatSource):
 
     def elec_temp_factor(self, outdoor_temp: float) -> float:
         """Electrical-draw multiplier ``f(T)`` at this outdoor temperature."""
+        if self._ds is not None:
+            if self.measured_actuation:
+                return self._temp_factor(outdoor_temp)
+            ref = self._ds.p_el_max(self.cop_temp_ref)
+            return self._ds.p_el_max(outdoor_temp) / ref if ref > 0.0 else 1.0
         if self.elec_temp_coeff == 0.0:
             return 1.0
         f = 1.0 + self.elec_temp_coeff * (self.cop_temp_ref - float(outdoor_temp))
@@ -222,6 +414,12 @@ class HeatPump(HeatSource):
         """
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
+        if self._ds is not None:
+            q = self._ds.q_max(outdoor_temp)
+            if self.measured_actuation:
+                # The offset actuation reaches the rated maximum only when it is cold enough.
+                q = min(q, self._ds.heat_from_p(self._p_command(1.0, outdoor_temp), outdoor_temp))
+            return q * self.heating_efficiency
         q = _soft_ceiling(self._q_heat_base * self.cop(outdoor_temp), self._q_heat_max)
         return q * self.elec_temp_factor(outdoor_temp)
 
@@ -236,6 +434,8 @@ class HeatPump(HeatSource):
             return 0.0
         if u < 0.0:
             return self._electric_max * self.cooling_efficiency * min(1.0, -u)
+        if self._ds is not None:
+            return self._p_command(u, outdoor_temp)
         return (
             self._electric_max * self.heating_efficiency
             * self._load_factor(u) * self.elec_temp_factor(outdoor_temp)
@@ -248,14 +448,12 @@ class HeatPump(HeatSource):
 
     @property
     def command_floor(self) -> float:
-        """Minimum load m applied whenever this pump is heating.
+        """No heating floor. ``u = 0`` is off.
 
-        Used in ``heat`` and ``heat_cool`` modes, so a living-room unit that
-        cannot switch off is modelled correctly without forcing the climate
-        entity into heat-only mode. In ``cool`` mode there is no heating, so
-        the floor is 0. Cooling commands (u < 0) are unchanged.
+        ``min_load_fraction`` stays on the object for stored fits. It is not a
+        bound and not a dead band (Marcus, 9 Dec 2026).
         """
-        return self.min_load_fraction if self.hvac_mode in ("heat", "heat_cool") else 0.0
+        return 0.0
 
     def _load_factor(self, setpoint_fraction: float) -> float:
         """Share of full-load heat at heating command ``u``: ``m + (1 - m) u``."""
@@ -268,13 +466,15 @@ class HeatPump(HeatSource):
         # COP cancels: P_elec = configured thermal / COP at full command.
         # Slope of the electrical draw over the command; the draw at command 0
         # is ``elec_offset_heat``.
+        if self._ds is not None:
+            # P_el = s1 * u * P_el_max(T_ref) * f(T). No offset at u = 0.
+            return self._share1 * self._ds.p_el_max(self.cop_temp_ref)
         electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.heating_efficiency * (1.0 - self.command_floor)
+        return electric_max * self.heating_efficiency
 
     @property
     def elec_offset_heat(self) -> float:
-        electric_max = self.max_power / self.cop_rated if self.cop_rated > 0 else 0.0
-        return electric_max * self.heating_efficiency * self.command_floor
+        return 0.0
 
     @property
     def elec_per_unit_cool(self) -> float:
@@ -295,6 +495,9 @@ class HeatPump(HeatSource):
         """Return the estimated COP at the given outdoor temperature."""
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
+        if self._ds is not None:
+            # COP at full output (the planner's heat per electrical watt at u = 1).
+            return self._ds.cop(self._ds.q_max(outdoor_temp), outdoor_temp)
         return max(1.0, self._cop_scale * _T_SUPPLY_K / max(_T_SUPPLY_K - outdoor_temp - 273.15, 1.0))
 
     def thermal_power(self, setpoint_fraction: float, outdoor_temp: float = 0.0) -> float:
@@ -309,6 +512,34 @@ class HeatPump(HeatSource):
         The MPC/EKF plant, the bound and the plots share this value.
         """
         return self.smooth_thermal_power(float(setpoint_fraction), outdoor_temp)
+
+    def eer(self, outdoor_temp: float) -> float | None:
+        """Cooling EER for the tooltip and the forecast API.
+
+        None when this pump has no datasheet cooling curve, or below the
+        cooling outdoor limit. The planner cost does not read this.
+        """
+
+        if self._ds is None or not self.can_cool:
+            return None
+        return self._ds.eer(outdoor_temp)
+
+    def datasheet_bounds(self, outdoor_temp: float) -> dict[str, float] | None:
+        """Datasheet envelope [W], separate from the reachable command limits.
+
+        Absent when this pump is not in datasheet mode. Heating is 0 below
+        the operating-limit temperature (OBH768F −25 °C; the Hero sheet says
+        −35 °C). Cooling uses :meth:`DatasheetHeatPump.q_cool_max`.
+        """
+
+        if self._ds is None:
+            return None
+        outdoor = float(outdoor_temp)
+        heating = 0.0 if outdoor < self.min_outdoor_temp else self._ds.q_max(outdoor)
+        return {
+            "datasheet_max_heating_power_W": heating * self.heating_efficiency,
+            "datasheet_max_cooling_power_W": abs(self.cooling_power(outdoor)),
+        }
 
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:
         """Heating capacity at ``u = 1``; the same value the plant uses."""
@@ -337,6 +568,12 @@ class HeatPump(HeatSource):
         float
             Negative thermal power (heat removal) [W].
         """
+        if self._ds is not None:
+            if not self.can_cool:
+                return 0.0
+            # ESTIMATED cooling envelope on the datasheet cap. Not the heating
+            # curve, and not a minimum-modulation floor.
+            return -self._ds.q_cool_max(outdoor_temp) * self.cooling_efficiency
         if self.cop_rated <= 0:
             return 0.0
         return -self._q_cool_const
@@ -350,6 +587,8 @@ class HeatPump(HeatSource):
         """
         if not self.can_cool or self.cop_rated <= 0:
             return 0.0
+        if self._ds is not None:
+            return self._ds.q_cool_max(self.cop_temp_ref) * self.cooling_efficiency
         return self._electric_max * self.cooling_cop * self.cooling_efficiency
 
     def display_thermal_power(
@@ -383,8 +622,10 @@ class HeatPump(HeatSource):
 
         The HP's physical power output vs. setpoint offset is sigmoidal, not
         linear: it reaches near-maximum output at a relatively small offset
-        (~``delta_sat`` °C) and has a dead band near zero.  A naive linear
-        mapping ``fraction × max_temp_offset`` would over-drive the HP at
+        (~``delta_sat`` °C). There is no power dead band and no hysteresis
+        band: ``fraction = 0`` is idle (the caller writes ``hvac_mode: off``).
+        A naive linear mapping ``fraction × max_temp_offset`` would over-drive
+        the HP at
         intermediate fractions and starve it at low fractions.
 
         Instead, the required offset is derived by inverting the HP's
@@ -416,6 +657,9 @@ class HeatPump(HeatSource):
         if abs(fraction) < 1e-9:
             return base_temp
         u_range = self.u_max if fraction > 0.0 else abs(self.u_min)
+        if fraction > 0.0 and self.measured_actuation:
+            # Measured Living Room actuation: electrical share is linear in the offset.
+            return base_temp + self.delta_sat * min(1.0, fraction / max(u_range, 1e-9))
         f = max(1e-4, min(1.0 - 1e-4, abs(fraction) / max(u_range, 1e-9)))
         logit_f = math.log(f / (1.0 - f))
         half_sat = self.delta_sat / 2.0
@@ -440,6 +684,8 @@ class HeatPump(HeatSource):
         half_sat = self.delta_sat / 2.0
         if half_sat <= 0.0:
             return 0.0
+        if sign > 0.0 and self.measured_actuation:
+            return min(1.0, abs(offset) / self.delta_sat) * u_range
         offset_mag = min(abs(offset), self.delta_sat)
         # Inverse of offset = half_sat · (1 + logit(f) / 5).
         logit_f = 5.0 * (offset_mag / half_sat - 1.0)
@@ -483,6 +729,12 @@ class HeatPump(HeatSource):
         """
         if outdoor_temp < self.min_outdoor_temp:
             return 0.0
+        if self._ds is not None:
+            if u >= 0.0:
+                p = self._p_command(u, outdoor_temp)
+                return self.heating_efficiency * self._ds.heat_from_p(p, outdoor_temp)
+            q_cool = abs(self.cooling_power(outdoor_temp))
+            return q_cool * u if self.can_cool else 0.0
         q_heat = self.heating_capacity(outdoor_temp)
         q_cool = self._q_cool_const
 
@@ -521,6 +773,9 @@ class HeatPump(HeatSource):
         linear heat-only identity.
         """
         pf = float(power_fraction)
+        if self._ds is not None and pf >= 0.0:
+            # Nonlinear heat map: the command that delivers pf of capacity.
+            return self.command_for_heat(pf * self.heating_capacity(outdoor_temp), outdoor_temp)
         m = self.command_floor
         if m > 0.0 and pf >= 0.0:
             # Delivered share is m + (1 - m) u, so a share pf needs this u.

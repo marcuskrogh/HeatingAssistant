@@ -307,6 +307,12 @@ def build_app_forecast_payload(
                 room_cooling_capacity,
                 room_datasheet_bounds,
             )
+        if room_datasheet_bounds is not None:
+            for entry in forecast:
+                outdoor_value = entry.get("outdoor_temp")
+                if outdoor_value is None:
+                    continue
+                _merge_datasheet_bounds(entry, name, float(outdoor_value), room_datasheet_bounds)
         rooms_payload[slug] = room_block
 
     outdoor_data: list[dict[str, Any]] = [
@@ -487,6 +493,11 @@ _TRACE_KEYS = (
     "max_cooling_power_W",
     "electrical_power_W",
     "cop",
+    # Optional. Reachable limits stay in the max_* fields.
+    "datasheet_max_heating_power_W",
+    "datasheet_max_cooling_power_W",
+    # Cooling steps only. Not the planner cost.
+    "eer",
 )
 
 
@@ -506,7 +517,8 @@ def _step_trace(power_trace: list[Any], index: int, room_name: str) -> dict[str,
                 out[key] = None
             continue
         try:
-            out[key] = round(float(value), 3 if key == "cop" else 1)
+            places = 3 if key == "cop" else 2 if key == "eer" else 1
+            out[key] = round(float(value), places)
         except (TypeError, ValueError):
             continue
     return out

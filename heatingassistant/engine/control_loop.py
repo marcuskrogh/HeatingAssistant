@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 import logging
+import math
 import threading
 from typing import Any
 
@@ -554,6 +555,34 @@ class ControlEngine(BuildMixin, PreviewMixin):
                 continue
         return round(total, 1) if found else None
 
+    def room_datasheet_bounds(self, room: str, outdoor_temp: float) -> dict[str, float] | None:
+        """Sum of datasheet envelope watts for ``room``, or None if none apply."""
+
+        heating = 0.0
+        cooling = 0.0
+        found = False
+        for source in self.heat_sources:
+            if str(source.room) != str(room):
+                continue
+            bounds = getattr(source, "datasheet_bounds", None)
+            if not callable(bounds):
+                continue
+            try:
+                extra = bounds(float(outdoor_temp))
+            except Exception:  # pragma: no cover - defensive
+                continue
+            if not isinstance(extra, Mapping):
+                continue
+            found = True
+            heating += float(extra.get("datasheet_max_heating_power_W") or 0.0)
+            cooling += float(extra.get("datasheet_max_cooling_power_W") or 0.0)
+        if not found:
+            return None
+        return {
+            "datasheet_max_heating_power_W": round(heating, 1),
+            "datasheet_max_cooling_power_W": round(cooling, 1),
+        }
+
     def room_power_meta(
         self, outdoor_temp: float | None = None
     ) -> dict[str, dict[str, float]]:
@@ -577,7 +606,15 @@ class ControlEngine(BuildMixin, PreviewMixin):
             except Exception:  # pragma: no cover - defensive
                 rated = float(source.max_power)
             bucket["current_rated_max_power"] += rated
-            cooling = getattr(source, "max_cooling_power", None)
+            cooling_fn = getattr(source, "cooling_power", None)
+            cooling = None
+            if callable(cooling_fn):
+                try:
+                    cooling = abs(float(cooling_fn(outdoor)))
+                except Exception:  # pragma: no cover - defensive
+                    cooling = None
+            if cooling is None:
+                cooling = getattr(source, "max_cooling_power", None)
             if cooling is None:
                 cooling = getattr(source, "rated_cooling_power", None)
             if cooling is None:
@@ -817,6 +854,7 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
                         elec_temp_coeff=_as_float(
                             source_cfg.get(const.CONF_SOURCE_ELEC_TEMP_COEFF), 0.0
                         ),
+                        datasheet=_datasheet_cfg(source_cfg),
                     )
                 )
             elif source_type == const.SOURCE_TYPE_GENERIC_THERMOSTAT:
@@ -929,6 +967,36 @@ def _as_float(value: Any, default: float) -> float:
         return float(value)
     except (TypeError, ValueError):
         return float(default)
+
+
+def _datasheet_cfg(source_cfg: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Datasheet heat-pump keys from a source config, or None when not set.
+
+    The datasheet model is on only when ``capacity_curve`` is a list of at
+    least two ``[T_out, W]`` pairs; a malformed curve leaves the rated model.
+    """
+    curve = source_cfg.get("capacity_curve")
+    pts: list[list[float]] = []
+    if isinstance(curve, (list, tuple)):
+        for pt in curve:
+            try:
+                t, q = float(pt[0]), float(pt[1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                return None
+            if not (math.isfinite(t) and math.isfinite(q)) or q <= 0.0:
+                return None
+            pts.append([t, q])
+    if len(pts) < 2:
+        return None
+    out: dict[str, Any] = {"capacity_curve": pts}
+    for key in const.CONF_SOURCE_DATASHEET_KEYS[1:]:
+        value = source_cfg.get(key)
+        if value is not None and not isinstance(value, bool):
+            try:
+                out[key] = float(value)
+            except (TypeError, ValueError):
+                continue
+    return out
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:

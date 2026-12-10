@@ -65,20 +65,22 @@ def test_zero_floor_is_the_old_model_exactly():
     assert old.elec_offset_heat == 0.0
 
 
-def test_command_zero_still_delivers_the_floor_share():
+def test_command_zero_is_off_even_when_a_floor_is_stored():
     hp = _pump(0.5)
+    assert hp.min_load_fraction == 0.5
+    assert hp.command_floor == 0.0
     for t in (-5.0, 3.0, 10.0):
         full = hp.thermal_power(1.0, t)
-        assert hp.thermal_power(0.0, t) == pytest.approx(0.5 * full)
-        assert hp.thermal_power(0.5, t) == pytest.approx(0.75 * full)
-        assert hp.thermal_power(-0.3, t) == pytest.approx(0.5 * full)  # no cooling in heat mode
+        assert hp.thermal_power(0.0, t) == 0.0
+        assert hp.thermal_power(0.5, t) == pytest.approx(0.5 * full)
+        assert hp.thermal_power(-0.3, t) == 0.0  # heat mode: no cooling
 
 
 def test_heat_is_command_times_max_electric_power_times_cop():
     hp = _pump(0.5)
     t = 4.0
     cop = hp.cop(t)
-    expected = hp._electric_max * cop * (0.5 + 0.5 * 0.4)
+    expected = hp._electric_max * cop * 0.4
     assert hp.thermal_power(0.4, t) == pytest.approx(expected, rel=1e-3)
 
 
@@ -90,45 +92,43 @@ def test_cop_and_heat_rise_with_outdoor_temperature_and_power_draw_does_not():
     heats = [hp.thermal_power(0.5, t) for t in temps]
     assert heats == sorted(heats)
     elec = electrical_w([hp], np.array([0.5]))
-    assert elec == pytest.approx(hp._electric_max * 0.75)  # no outdoor-temperature term
+    assert elec == pytest.approx(hp._electric_max * 0.5)  # no outdoor-temperature term
 
 
-def test_electric_draw_has_an_offset_at_command_zero():
+def test_electric_draw_is_zero_at_command_zero():
     hp = _pump(0.5)
-    assert hp.elec_offset_heat == pytest.approx(0.5 * hp._electric_max)
-    assert hp.elec_per_unit_heat == pytest.approx(0.5 * hp._electric_max)
-    assert electrical_w([hp], np.array([0.0])) == pytest.approx(0.5 * hp._electric_max)
+    assert hp.elec_offset_heat == 0.0
+    assert hp.elec_per_unit_heat == pytest.approx(hp._electric_max)
+    assert electrical_w([hp], np.array([0.0])) == pytest.approx(0.0)
     assert electrical_w([hp], np.array([1.0])) == pytest.approx(hp._electric_max)
-    assert electrical_dPdu([hp], np.array([0.3]))[0] == pytest.approx(0.5 * hp._electric_max)
+    assert electrical_dPdu([hp], np.array([0.3]))[0] == pytest.approx(hp._electric_max)
 
 
-def test_floor_applies_when_heating_in_heat_and_cool_mode():
-    """A heat-and-cool pump still has the minimum load on the heating side."""
+def test_heat_and_cool_passes_through_zero_with_no_floor():
     hp = HeatPump(
         "x", "r", max_power=3589.0, cop_rated=8.5, cop_temp_ref=15.7, hvac_mode="heat_cool", min_load_fraction=0.5
     )
-    assert hp.command_floor == 0.5
+    assert hp.min_load_fraction == 0.5
+    assert hp.command_floor == 0.0
     full = hp.thermal_power(1.0, 5.0)
-    assert hp.thermal_power(0.0, 5.0) == pytest.approx(0.5 * full)
-    assert hp.thermal_power(0.5, 5.0) == pytest.approx(0.75 * full)
-    # Cooling commands are unchanged: no floor, negative heat.
+    assert hp.thermal_power(0.0, 5.0) == 0.0
+    assert hp.thermal_power(0.5, 5.0) == pytest.approx(0.5 * full)
     assert hp.thermal_power(-0.5, 5.0) < 0.0
     assert hp.thermal_power(-1.0, 5.0) == pytest.approx(-hp._q_cool_const)
 
 
-def test_display_power_follows_the_floor_and_ignores_the_scale():
+def test_display_power_is_zero_at_command_zero():
     hp = _pump(0.5)
     t = 5.0
-    assert hp.display_thermal_power(0.0, t) == pytest.approx(0.5 * hp.rated_heating_capacity(t))
+    assert hp.display_thermal_power(0.0, t) == 0.0
     assert hp.configured_display_power(1.0, t) == pytest.approx(hp.rated_heating_capacity(t))
 
 
 def test_power_fraction_inverse_delivers_the_requested_share():
     hp = _pump(0.5)
-    for share in (0.5, 0.75, 1.0):
+    for share in (0.2, 0.5, 0.75, 1.0):
         u = hp.control_for_power_fraction(share, 5.0)
         assert hp.thermal_power(u, 5.0) == pytest.approx(share * hp.thermal_power(1.0, 5.0))
-    assert hp.control_for_power_fraction(0.2, 5.0) == 0.0  # below the floor: lowest command
 
 
 def test_heat_curve_is_close_to_mirras_pump_over_the_operating_range():
@@ -141,9 +141,8 @@ def test_heat_curve_is_close_to_mirras_pump_over_the_operating_range():
     hp = _pump(0.5)
     ratios = []
     for t in range(-3, 13, 3):
-        for u in (0.0, 0.25, 0.5, 0.75, 1.0):
-            e = 0.5 + 0.5 * u
-            mirra = _mirra_q_part_w(float(t), e)
+        for u in (0.25, 0.5, 0.75, 1.0):
+            mirra = _mirra_q_part_w(float(t), u)
             got = hp.thermal_power(u, float(t))
             assert got == pytest.approx(mirra, rel=0.15)
             ratios.append(got / mirra)
@@ -186,11 +185,12 @@ def test_equilibrium_command_accounts_for_the_heat_at_command_zero():
     p = np.array([])
     u_eq = sde.compute_u_eq(x, d, p, 0.0)
     drift = sde.f(x, u_eq, d, p, 0.0)
-    assert 0.0 < u_eq[0] < 1.0  # the floor covers part of the load
+    assert 0.0 < u_eq[0] < 1.0
     assert drift[0] == pytest.approx(0.0, abs=1e-12)
-    # A command that is not needed (warm outdoors) clips at 0, never below.
     d_warm = sde.disturbance_vector(21.0, {})
-    assert sde.compute_u_eq(x, d_warm, p, 0.0)[0] == 0.0
+    warm = sde.compute_u_eq(x, d_warm, p, 0.0)
+    assert warm[0] >= 0.0
+    assert sde.f(x, warm, d_warm, p, 0.0)[0] == pytest.approx(0.0, abs=1e-9)
 
 
 def test_zero_floor_planner_is_unchanged():
@@ -279,7 +279,8 @@ def test_restore_applies_the_stored_pump_model_by_name():
     restore_estimated_parameters(HouseModel([room]), [pump], options["estimated_params"])
     assert (pump.max_power, pump.cop_rated, pump.cop_temp_ref, pump.min_load_fraction) == (2340.4, 5.859, 7.0, 0.7201)
     assert pump.elec_temp_coeff == pytest.approx(0.08079)
-    assert pump.thermal_power(0.0, 5.0) == pytest.approx(0.7201 * pump.thermal_power(1.0, 5.0))
+    assert pump.thermal_power(0.0, 5.0) == 0.0
+    assert pump.command_floor == 0.0
     snap = _source_snapshot([pump])["Living Room Heater"]
     assert snap["heat_pump"]["min_load_fraction"] == 0.7201
     assert snap["heat_pump"]["elec_temp_coeff"] == pytest.approx(0.08079)

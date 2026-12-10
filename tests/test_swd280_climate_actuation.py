@@ -44,6 +44,22 @@ def test_climate_hp_command_full_cooling_lowers_setpoint() -> None:
     assert cmd["temperature"] < 24.0
 
 
+def test_heat_pump_command_zero_is_off_and_hold_is_time_only() -> None:
+    from heatingassistant.app.actuation import hold_hvac_mode
+
+    hp = HeatPump(name="hp", room="Living", max_power=5000.0, cop_rated=3.5, hvac_mode="heat_cool")
+    off = climate_hp_command(hp, 0.0, internal_temp=24.0, supported_modes=["heat_cool", "off"])
+    assert off == {"hvac_mode": "off"}
+    heat = climate_hp_command(hp, 0.4, internal_temp=24.0, supported_modes=["heat_cool", "off"])
+    assert heat["hvac_mode"] == "heat_cool"
+    held, mode, since = hold_hvac_mode(heat, previous_mode="off", since=0.0, now=100.0, hold_s=900.0)
+    assert held == {"hvac_mode": "off"} and mode == "off" and since == 0.0
+    immediate, mode, since = hold_hvac_mode(off, previous_mode="heat_cool", since=0.0, now=1.0, hold_s=900.0)
+    assert immediate == {"hvac_mode": "off"} and mode == "off"
+    released, mode, since = hold_hvac_mode(heat, previous_mode="off", since=0.0, now=900.0, hold_s=900.0)
+    assert released["hvac_mode"] == "heat_cool" and mode == "heat_cool" and since == 900.0
+
+
 def test_climate_write_payload_turns_off_when_disabled() -> None:
     hp = HeatPump(name="hp", room="Living", max_power=5000.0, cop_rated=3.5)
     cmd = climate_write_payload(

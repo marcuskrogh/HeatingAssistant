@@ -197,6 +197,50 @@ LIVING_METER_FIT_ROOM: dict[str, Any] = {
     "source": "meter-fit-2026-12-04",
 }
 
+#: Datasheet pump constants. Not applied by any migration: the live Living
+#: Room stays on ``LIVING_HEAT_PUMP_METER_FIT`` until ``capacity_curve`` is set,
+#: and that waits until the envelope and the command mapping are installed
+#: together. ``q_max`` is the datasheet envelope (up to 6.3 kW). With the
+#: MEASURED command shares, ``heating_capacity`` (the planner limit at u = 1)
+#: is the reachable heat, about 2.2 kW at 7 °C, not 6.3 kW.
+#: Living Room heat pump from the Mitsubishi MSZ-LN25VG + MUZ-LN25VGHZ
+#: documentation, nothing fitted: capacity 2.3 / 3.2 / 6.3 kW at -25 / -15 /
+#: +7 C, COP 5.52 at 3.2 kW and 7 C (indoor 20 C), approach 8.137 K/kW from the
+#: service-manual rated-frequency table, fixed loss 113.9 W so that the EN
+#: 14825 average-climate SCOP is 5.2, 1.0 kW minimum with Cd 0.25 cycling.
+#: See ``heat_sources/datasheet_hp.py`` and research/lr-datasheet-refit-2026-12-05.
+LIVING_HEAT_PUMP_DATASHEET: dict[str, Any] = {
+    "max_power": 6300.0,
+    "cop_rated": 5.52,
+    "cop_temp_ref": 7.0,
+    "min_load_fraction": 0.0,
+    "elec_temp_coeff": 0.096,
+    "capacity_curve": [[-25.0, 2300.0], [-15.0, 3200.0], [7.0, 6300.0]],
+    "cop_rated_heat": 3200.0,
+    "cop_rating_indoor": 20.0,
+    "cop_indoor_temp": 24.0,
+    "cop_approach_k_per_kw": 8.137,
+    "cop_aux_power": 113.9,
+    "min_heat": 1000.0,
+    "cycling_degradation": 0.25,
+    # Measured actuation (step test 6-7 Dec 2026 plus the 8 Nov-4 Dec meter):
+    # at 7 C the setpoint-offset actuation moves the unit between 0.129 and
+    # 0.233 of its maximum electrical power (offset 0 to 3 K, linear); the
+    # draw rises 9.6 % per K colder outside (elec_temp_coeff) up to the rated
+    # maximum. The unit keeps drawing about 260 W at 5 C at zero command. This
+    # is what the actuator reaches, not the unit's rating (capacity curve).
+    # MEASURED (step test 6-7 Dec 2026). Starting authority, not a room fit.
+    # 0.129 of maximum electrical power at 0 K offset, 0.233 at +3 K.
+    "command_share_zero": 0.129,
+    "command_share_full": 0.233,
+}
+#: The proposed Living Room room re-fits (5 Dec datasheet set and 7 Dec
+#: step-test set, C 9.24 MJ/K, UA 126.8 W/K, gain 600 W) are not in this
+#: module. They were fitted to a plant that the command mapping will change,
+#: and no migration applies them. The live room stays ``LIVING_METER_FIT_ROOM``.
+#: Live Erik's Room <-> Living Room link (Erik fit, 2026-12-03), 150.27 W/K.
+ERIK_LIVING_LINK_R: float = 0.006654688227856524
+
 #: The sets the living-room migration writes (3 Dec migration on a new
 #: install; ``apply_no_power_scale`` on an install that already has it).
 LIVING_FIT: dict[str, Any] = LIVING_METER_FIT_ROOM
