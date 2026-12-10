@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.11
+
+- The controller's cooling and heating capacity now follow the outdoor-temperature forecast step by step. The cooling slope uses the same envelope as the plant (nothing below −10 °C, 3.5 kW until 21 °C, then the taper), instead of a constant 3.3 kW (PR #766).
+
 # 2026.12.10
 
 - Constraint limits on the room page and the Tuning preview are shown only as shading. The heating and cooling power limits still follow outdoor temperature over the history window and the forecast, and the comfort band is unchanged. The boundary lines on those limits, and the dashed datasheet limit lines, are no longer drawn (PR #764).
