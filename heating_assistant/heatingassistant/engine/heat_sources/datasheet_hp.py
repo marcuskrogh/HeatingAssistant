@@ -55,6 +55,22 @@ from typing import Sequence
 
 _K = 273.15
 
+# DATASHEET: Hero sheet cooling maximum, and the shared −10 °C outdoor limit.
+_COOL_CAP_W = 3500.0
+_COOL_MIN_OUTDOOR_C = -10.0
+# ESTIMATED: rated-frequency Q (kW) from OBH768F p. 25–26, scaled by
+# 3500/3000 so 21 °C (3.00 kW) lands on the 3.5 kW datasheet cap.
+_COOL_SCALE = _COOL_CAP_W / 3.00
+_COOL_RATED_POINTS = (
+    (21.0, 3.00 * _COOL_SCALE),
+    (25.0, 2.88 * _COOL_SCALE),
+    (27.0, 2.78 * _COOL_SCALE),
+    (30.0, 2.68 * _COOL_SCALE),
+    (35.0, 2.52 * _COOL_SCALE),
+    (40.0, 2.33 * _COOL_SCALE),
+    (46.0, 2.16 * _COOL_SCALE),
+)
+
 
 class DatasheetHeatPumpModel:
     """Capacity curve plus load- and temperature-dependent COP (see module doc)."""
@@ -106,6 +122,35 @@ class DatasheetHeatPumpModel:
             if t <= t1:
                 return q0 + (q1 - q0) * (t - t0) / (t1 - t0)
         return pts[-1][1]
+
+    def q_cool_max(self, outdoor_temp: float) -> float:
+        """Cooling capacity [W] at full cooling command.
+
+        DATASHEET cap: 3.5 kW (Hero sheet, top of the 0.8–3.5 kW range;
+        nominal 2.5 kW). The 0.8 kW minimum is not a bound.
+
+        DATASHEET outdoor limit: cooling is 0 below −10 °C (Hero sheet and
+        OBH768F p. 19). The sheet's heating limit (−35 °C) and the manual's
+        (−25 °C) do not apply to cooling; both sources agree on −10 °C.
+
+        ESTIMATED shape: OBH768F has no maximum-frequency cooling table.
+        The rated-frequency capacity (p. 25–26, indoor 27 °C DB / 19 °C WB)
+        is scaled so its highest point (21 °C, 3.00 kW) becomes 3.5 kW.
+        From −10 °C to 21 °C the envelope stays at 3.5 kW, because there is
+        no colder row. Above 46 °C it stays at the scaled 46 °C point.
+        """
+
+        t = float(outdoor_temp)
+        if t < _COOL_MIN_OUTDOOR_C:
+            return 0.0
+        if t <= _COOL_RATED_POINTS[0][0]:
+            return _COOL_CAP_W
+        if t >= _COOL_RATED_POINTS[-1][0]:
+            return _COOL_RATED_POINTS[-1][1]
+        for (t0, q0), (t1, q1) in zip(_COOL_RATED_POINTS, _COOL_RATED_POINTS[1:]):
+            if t <= t1:
+                return q0 + (q1 - q0) * (t - t0) / (t1 - t0)
+        return _COOL_RATED_POINTS[-1][1]
 
     # -- electrical power from heat -----------------------------------------
     def _p_steady(self, heat: float, outdoor_temp: float) -> float:

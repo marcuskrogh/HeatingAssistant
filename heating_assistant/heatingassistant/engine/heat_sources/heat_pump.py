@@ -514,6 +514,23 @@ class HeatPump(HeatSource):
         """
         return self.smooth_thermal_power(float(setpoint_fraction), outdoor_temp)
 
+    def datasheet_bounds(self, outdoor_temp: float) -> dict[str, float] | None:
+        """Datasheet envelope [W], separate from the reachable command limits.
+
+        Absent when this pump is not in datasheet mode. Heating is 0 below
+        the operating-limit temperature (OBH768F −25 °C; the Hero sheet says
+        −35 °C). Cooling uses :meth:`DatasheetHeatPump.q_cool_max`.
+        """
+
+        if self._ds is None:
+            return None
+        outdoor = float(outdoor_temp)
+        heating = 0.0 if outdoor < self.min_outdoor_temp else self._ds.q_max(outdoor)
+        return {
+            "datasheet_max_heating_power_W": heating * self.heating_efficiency,
+            "datasheet_max_cooling_power_W": abs(self.cooling_power(outdoor)),
+        }
+
     def rated_heating_capacity(self, outdoor_temp: float = 0.0) -> float:
         """Heating capacity at ``u = 1``; the same value the plant uses."""
         return self.heating_capacity(outdoor_temp)
@@ -541,6 +558,12 @@ class HeatPump(HeatSource):
         float
             Negative thermal power (heat removal) [W].
         """
+        if self._ds is not None:
+            if not self.can_cool:
+                return 0.0
+            # ESTIMATED cooling envelope on the datasheet cap. Not the heating
+            # curve, and not a minimum-modulation floor.
+            return -self._ds.q_cool_max(outdoor_temp) * self.cooling_efficiency
         if self.cop_rated <= 0:
             return 0.0
         return -self._q_cool_const
@@ -554,6 +577,8 @@ class HeatPump(HeatSource):
         """
         if not self.can_cool or self.cop_rated <= 0:
             return 0.0
+        if self._ds is not None:
+            return self._ds.q_cool_max(self.cop_temp_ref) * self.cooling_efficiency
         return self._electric_max * self.cooling_cop * self.cooling_efficiency
 
     def display_thermal_power(
@@ -696,7 +721,8 @@ class HeatPump(HeatSource):
             if u >= 0.0:
                 p = self._p_command(u, outdoor_temp)
                 return self.heating_efficiency * self._ds.heat_from_p(p, outdoor_temp)
-            return self._q_cool_const * u if self.can_cool else 0.0
+            q_cool = abs(self.cooling_power(outdoor_temp))
+            return q_cool * u if self.can_cool else 0.0
         q_heat = self.heating_capacity(outdoor_temp)
         q_cool = self._q_cool_const
 

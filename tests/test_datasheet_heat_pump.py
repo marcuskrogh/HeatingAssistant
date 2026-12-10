@@ -124,9 +124,68 @@ def test_heat_slope_matches_finite_difference() -> None:
         assert np.all(np.diff(qs) > 0)
 
 
-def test_cooling_unchanged_by_datasheet_mode() -> None:
+def test_payload_carries_datasheet_reference_beside_reachable_limits() -> None:
+    from datetime import datetime, timezone
+
+    from heatingassistant.app.forecast_payload import build_app_forecast_payload
+    from heatingassistant.engine.control_loop import ControlEngine
+
+    engine = ControlEngine(
+        {
+            "rooms": [{"name": "Living Room", "setpoint": 21.0}],
+            "heat_sources": [
+                dict(
+                    DATASHEET,
+                    name="Living Room Heater",
+                    type="heat_pump",
+                    room="Living Room",
+                    max_power=6300.0,
+                    cop_rated=5.52,
+                    hvac_mode="heat_cool",
+                    cooling_cop=2.9,
+                    command_share_zero=0.129,
+                    command_share_full=0.233,
+                )
+            ],
+        }
+    )
+    payload = build_app_forecast_payload(
+        rooms=[{"name": "Living Room", "setpoint": 21.0}],
+        room_temperatures={"Living Room": 22.0},
+        outdoor_temp=7.0,
+        energy_price=None,
+        snapshot={"dt": 900.0, "predictions": []},
+        now=datetime(2026, 12, 8, 12, tzinfo=timezone.utc),
+        room_capacity=engine.room_heating_capacity,
+        room_cooling_capacity=engine.room_cooling_capacity,
+        room_datasheet_bounds=engine.room_datasheet_bounds,
+        outdoor_history=[{"time": "2026-12-08T11:00:00+00:00", "outdoor_temp": 7.0}],
+    )
+    row = payload["rooms"]["living_room"]["power_bounds_history"][0]
+    assert row["datasheet_max_heating_power_W"] == pytest.approx(6300.0)
+    assert row["datasheet_max_cooling_power_W"] == pytest.approx(3500.0)
+    # MEASURED authority: reachable heat at 7 °C is well below the envelope.
+    assert row["max_heating_power_W"] < 2500.0
+    assert row["max_heating_power_W"] == engine.room_heating_capacity("Living Room", 7.0)
+
+
+def test_cooling_envelope_follows_outdoor_temperature() -> None:
+    """Datasheet mode uses the estimated cooling envelope, not heating/COP."""
+
     hp = _pump()
-    assert hp.thermal_power(-1.0, 25.0) == pytest.approx(-6300.0 / 5.52 * 2.9)
+    assert hp.cooling_power(-10.1) == pytest.approx(0.0)
+    assert hp.cooling_power(-10.0) == pytest.approx(-3500.0)
+    assert hp.cooling_power(21.0) == pytest.approx(-3500.0)
+    # ESTIMATED: 3.5 kW * 2.88/3.00 at 25 °C, from the rated-frequency table.
+    assert hp.cooling_power(25.0) == pytest.approx(-3500.0 * 2.88 / 3.00)
+    assert hp.cooling_power(46.0) == pytest.approx(-3500.0 * 2.16 / 3.00)
+    assert hp.cooling_power(50.0) == pytest.approx(hp.cooling_power(46.0))
+    assert hp.thermal_power(-1.0, 25.0) == pytest.approx(hp.cooling_power(25.0))
+    assert abs(hp.cooling_power(35.0)) <= 3500.0
+    bounds = hp.datasheet_bounds(7.0)
+    assert bounds["datasheet_max_heating_power_W"] == pytest.approx(6300.0)
+    assert bounds["datasheet_max_cooling_power_W"] == pytest.approx(3500.0)
+    assert hp.heating_capacity(7.0) == pytest.approx(6300.0)
 
 
 def test_snapshot_round_trip_and_revert() -> None:

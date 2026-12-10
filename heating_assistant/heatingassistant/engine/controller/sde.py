@@ -1172,17 +1172,32 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                 bucket["q"] += float(src.thermal_power(u_j, outdoor_temp))
             bucket["qh"] += float(src.thermal_power(1.0, outdoor_temp))
             bucket["p"] += float(src.electrical_power(u_j, outdoor_temp))
+            bounds = getattr(src, "datasheet_bounds", None)
+            if callable(bounds):
+                try:
+                    extra = bounds(outdoor_temp)
+                except Exception:  # pragma: no cover - defensive
+                    extra = None
+                if isinstance(extra, dict):
+                    bucket.setdefault("ds_h", 0.0)
+                    bucket.setdefault("ds_c", 0.0)
+                    bucket["ds_h"] += float(extra.get("datasheet_max_heating_power_W") or 0.0)
+                    bucket["ds_c"] += float(extra.get("datasheet_max_cooling_power_W") or 0.0)
         out: Dict[str, Dict[str, Optional[float]]] = {}
         for name, bucket in traced.items():
             electrical = bucket["p"]
             cop = round(abs(bucket["q"]) / electrical, 3) if electrical > 1.0 else None
-            out[name] = {
+            row: Dict[str, Optional[float]] = {
                 "delivered_thermal_power_W": round(bucket["q"], 1),
                 "max_heating_power_W": round(bucket["qh"], 1),
                 "max_cooling_power_W": round(bucket["qc"], 1),
                 "electrical_power_W": round(electrical, 1),
                 "cop": cop,
             }
+            if "ds_h" in bucket:
+                row["datasheet_max_heating_power_W"] = round(bucket["ds_h"], 1)
+                row["datasheet_max_cooling_power_W"] = round(bucket["ds_c"], 1)
+            out[name] = row
         return out
 
     def compute_u_eq(
