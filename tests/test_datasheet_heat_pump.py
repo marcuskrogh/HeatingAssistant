@@ -389,3 +389,74 @@ def test_cooling_eer_is_separate_from_the_planner_cost() -> None:
     heating = sde.room_power_trace(np.array([0.4]), 25.0)["Living Room"]
     assert cooling["eer"] == pytest.approx(mid, abs=0.01)
     assert "eer" not in heating
+
+
+# Forecast the user asked about. 25 °C is already off the 3.5 kW plateau,
+# which ends at 21 °C, so the envelope there is 3360 W, not 3500 W.
+_FORECAST_C = (-15.0, -5.0, 7.0, 25.0, 35.0)
+_COOLING_ENVELOPE_W = (0.0, 3500.0, 3500.0, 3360.0, 2940.0)
+
+
+def _datasheet_sde():
+    from heatingassistant.engine.controller import HouseThermalSDE
+    from heatingassistant.engine.thermal_model import HouseModel, Room
+
+    pump = _pump()
+    room = Room(
+        name="Living Room", thermal_mass=20e6, r_external=0.05,
+        temperature=22.0, setpoint=22.0,
+    )
+    sde = HouseThermalSDE(HouseModel([room]), [pump], dt=900.0)
+    return sde, pump
+
+
+def test_cooling_slope_follows_the_envelope_at_each_forecast_step() -> None:
+    """The linearised cooling slope is the envelope at that step's outdoor temperature."""
+    sde, pump = _datasheet_sde()
+    x = np.array(sde.x, dtype=float)
+    p = np.array([])
+    u = np.array([-0.5])
+    eps = 1e-5
+    cap = float(sde._C_cap[0])
+    old_constant = pump._q_cool_const
+    slopes = []
+    for outdoor, envelope in zip(_FORECAST_C, _COOLING_ENVELOPE_W):
+        assert abs(pump.cooling_power(outdoor)) == pytest.approx(envelope)
+        d = sde.disturbance_vector(outdoor, {})
+        slope_w = sde._unfiltered_dfdu(pump, 0, -0.5, outdoor) * cap
+        slopes.append(slope_w)
+        assert slope_w == pytest.approx(envelope)
+        assert slope_w != pytest.approx(old_constant) or envelope == pytest.approx(old_constant)
+        analytic = sde.dfdu(x, u, d, p, 0.0)
+        numeric = (
+            sde.f(x, u + eps, d, p, 0.0) - sde.f(x, u - eps, d, p, 0.0)
+        ) / (2.0 * eps)
+        assert analytic[0, 0] == pytest.approx(float(numeric[0]), rel=1e-6, abs=1e-12)
+    assert slopes == pytest.approx(_COOLING_ENVELOPE_W)
+    # Below -10 °C a cooling command does not move heat.
+    d_cold = sde.disturbance_vector(-15.0, {})
+    idle = sde.f(x, np.array([0.0]), d_cold, p, 0.0)
+    cooling = sde.f(x, np.array([-1.0]), d_cold, p, 0.0)
+    assert cooling[0] == pytest.approx(idle[0], abs=1e-12)
+
+
+def test_heating_slope_follows_each_forecast_step() -> None:
+    """Heating linearisation uses that step's outdoor temperature, not one constant."""
+    sde, pump = _datasheet_sde()
+    x = np.array(sde.x, dtype=float)
+    p = np.array([])
+    u = np.array([0.5])
+    eps = 1e-5
+    cap = float(sde._C_cap[0])
+    slopes = []
+    for outdoor in _FORECAST_C:
+        d = sde.disturbance_vector(outdoor, {})
+        slope_w = sde._unfiltered_dfdu(pump, 0, 0.5, outdoor) * cap
+        slopes.append(slope_w)
+        assert slope_w == pytest.approx(pump.heat_slope(0.5, outdoor))
+        analytic = sde.dfdu(x, u, d, p, 0.0)
+        numeric = (
+            sde.f(x, u + eps, d, p, 0.0) - sde.f(x, u - eps, d, p, 0.0)
+        ) / (2.0 * eps)
+        assert analytic[0, 0] == pytest.approx(float(numeric[0]), rel=1e-5, abs=1e-12)
+    assert max(slopes) - min(slopes) > 1000.0

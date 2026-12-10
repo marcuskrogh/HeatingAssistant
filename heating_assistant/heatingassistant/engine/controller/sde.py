@@ -16,6 +16,27 @@ from ..heat_sources import HeatSource
 from ..thermal_model import HouseModel, _SG_FACTOR_TYPICAL
 
 
+def _cooling_magnitude_w(src, outdoor_temp: float) -> float:
+    """Cooling capacity [W] at ``outdoor_temp``, the plant envelope.
+
+    ``cooling_power`` returns heat removal as a negative number. Sources
+    without that method keep the constant ``_q_cool_const`` magnitude.
+    """
+
+    cooling = getattr(src, "cooling_power", None)
+    if callable(cooling):
+        try:
+            value = abs(float(cooling(float(outdoor_temp))))
+        except (TypeError, ValueError):
+            value = 0.0
+        if value == value:  # not NaN
+            return value
+    try:
+        return abs(float(getattr(src, "_q_cool_const", 0.0) or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 class HouseThermalSDE(ContinuousDiscreteSDE):
     """
     House thermal model as a nonlinear continuous-discrete SDE.
@@ -838,7 +859,13 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
         return J
 
     def _unfiltered_dfdu(self, src, j: int, eff_u: float, outdoor_temp: float) -> float:
-        """∂f_air/∂u for an unfiltered source at the current effective fraction."""
+        """∂f_air/∂u for an unfiltered source at this step's outdoor temperature.
+
+        Heating uses the local heat slope at ``outdoor_temp`` (the capacity
+        curve for a datasheet pump, the rated COP curve otherwise). Cooling
+        uses the same cooling envelope as the plant, ``|cooling_power(T)|``,
+        so a forecast step below the cooling limit has slope 0.
+        """
         i_cap = self._C_cap[self._src_room_idx[j]]
         datasheet = bool(getattr(src, "uses_datasheet", False))
         if not self._src_can_cool[j]:
@@ -853,27 +880,27 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             src.heat_slope(max(0.0, eff_u), outdoor_temp)
             if datasheet else q_heat - q_heat_zero
         )
-        q_cool = src._q_cool_const
-        if q_heat > 0.0 and q_cool > 0.0:
-            # Piecewise-linear curve φ(u) = q_heat·u (u ≥ 0) /
-            # q_cool·u (u < 0) has a kink at u = 0.  A hard switch
-            # in the Jacobian at eff_u = 0 causes the linearisation
-            # point u_ss to flip the B matrix discontinuously when
-            # the equilibrium input crosses zero, producing jitter.
-            # Smooth the transition over ±_KINK_BLEND so the Jacobian
-            # is continuous in u_ss across mild-weather transitions.
-            _KINK_BLEND = 0.025
-            if abs(eff_u) < _KINK_BLEND:
-                t_blend = eff_u / _KINK_BLEND  # in (−1, 1)
-                slope = 0.5 * ((1.0 + t_blend) * heat_slope + (1.0 - t_blend) * q_cool)
-            elif eff_u > 0.0:
-                slope = heat_slope
-            else:
-                slope = q_cool
-            return slope / i_cap
-        if eff_u >= 0.0:
-            return src.thermal_power(1.0, outdoor_temp) / i_cap
-        return 0.0
+        q_cool = _cooling_magnitude_w(src, outdoor_temp)
+        if q_heat <= 0.0 and q_cool <= 0.0:
+            return 0.0
+        if q_heat <= 0.0:
+            # Heating is off. Only a cooling command moves heat, and only
+            # while the envelope is above zero.
+            return (q_cool / i_cap) if eff_u < 0.0 else 0.0
+        # Piecewise curve φ(u) = q_heat·u (u ≥ 0) / q_cool·u (u < 0) has a
+        # kink at u = 0. A hard switch in the Jacobian at eff_u = 0 makes the
+        # linearisation flip when the equilibrium input crosses zero. Smooth
+        # the transition over ±_KINK_BLEND. q_cool is 0 below the cooling
+        # limit, so a cooling command away from zero does not move heat.
+        _KINK_BLEND = 0.025
+        if abs(eff_u) < _KINK_BLEND:
+            t_blend = eff_u / _KINK_BLEND  # in (−1, 1)
+            slope = 0.5 * ((1.0 + t_blend) * heat_slope + (1.0 - t_blend) * q_cool)
+        elif eff_u > 0.0:
+            slope = heat_slope
+        else:
+            slope = q_cool
+        return slope / i_cap
 
     # ── Application-layer helpers ────────────────────────────────────────
 
@@ -1259,14 +1286,16 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                 # Nonlinear heat map (no heat at command 0): exact inverse.
                 if q_req >= 0.0:
                     u_eq[j] = src.command_for_heat(q_req, outdoor_temp)
-                elif self._src_can_cool[j] and src._q_cool_const > 0.0:
-                    u_eq[j] = max(-1.0, q_req / src._q_cool_const)
+                elif self._src_can_cool[j]:
+                    q_cool = _cooling_magnitude_w(src, outdoor_temp)
+                    if q_cool > 0.0:
+                        u_eq[j] = max(-1.0, q_req / q_cool)
                 continue
 
             if self._src_can_cool[j]:
                 q_heat = src.thermal_power(1.0, outdoor_temp)
                 q_zero = src.thermal_power(0.0, outdoor_temp)
-                q_cool = src._q_cool_const
+                q_cool = _cooling_magnitude_w(src, outdoor_temp)
                 # drift_zero already holds the heat at command 0 (a minimum
                 # load), so the total heat this source must give is q_req + q_zero.
                 q_req = q_req + max(q_zero, 0.0)
