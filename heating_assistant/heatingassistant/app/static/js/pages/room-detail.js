@@ -42,7 +42,7 @@ import {
   computeYLimits,
   updatePowerChartBounds,
   powerGaugeBounds,
-} from '../charts/room-charts.js?v=161';
+} from '../charts/room-charts.js?v=162';
 import { loadChartsData } from './room-detail-history.js?v=148';
 
 // Fallback power-gauge span used until the room forecast supplies the actual

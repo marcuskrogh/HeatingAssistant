@@ -13,7 +13,7 @@ import {
   buildPowerChart,
   buildDisturbanceChart,
   extendDatasetToNow,
-} from '../charts/room-charts.js?v=161';
+} from '../charts/room-charts.js?v=162';
 
 function appendCurrentValue(dataPoints, state, entityId) {
   extendDatasetToNow(dataPoints, entityValue(state, entityId));
