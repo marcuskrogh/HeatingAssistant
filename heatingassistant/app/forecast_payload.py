@@ -444,6 +444,8 @@ _TRACE_KEYS = (
     # Optional. Reachable limits stay in the max_* fields.
     "datasheet_max_heating_power_W",
     "datasheet_max_cooling_power_W",
+    # Cooling steps only. Not the planner cost.
+    "eer",
 )
 
 
@@ -463,7 +465,8 @@ def _step_trace(power_trace: list[Any], index: int, room_name: str) -> dict[str,
                 out[key] = None
             continue
         try:
-            out[key] = round(float(value), 3 if key == "cop" else 1)
+            places = 3 if key == "cop" else 2 if key == "eer" else 1
+            out[key] = round(float(value), places)
         except (TypeError, ValueError):
             continue
     return out

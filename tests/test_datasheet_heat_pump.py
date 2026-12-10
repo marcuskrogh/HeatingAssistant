@@ -365,3 +365,27 @@ def test_measured_keys_survive_snapshot_revert_and_config() -> None:
     assert cfg["command_share_zero"] == pytest.approx(S0)
     bad = _pump(command_share_zero=0.5, command_share_full=0.3)  # invalid: leaves the literal map
     assert not bad.measured_actuation
+
+
+def test_cooling_eer_is_separate_from_the_planner_cost() -> None:
+    from heatingassistant.engine.controller import HouseThermalSDE
+    from heatingassistant.engine.thermal_model import HouseModel, Room
+
+    p = _pump()
+    assert p._ds.rated_eer == pytest.approx(2500.0 / 485.0)
+    assert p.eer(-10.1) is None
+    assert p.eer(-10.0) == pytest.approx(7.5)
+    assert p.eer(21.0) == pytest.approx(7.5)
+    assert p.eer(46.0) == pytest.approx(4.0)
+    assert p.eer(50.0) == pytest.approx(4.0)
+    mid = 7.5 + (4.0 - 7.5) * (25.0 - 21.0) / (46.0 - 21.0)
+    assert p.eer(25.0) == pytest.approx(mid)
+    # The electrical cost stays the cooling_cop model, not Q / EER.
+    assert p.electrical_power(-1.0, 25.0) == pytest.approx(p._electric_max * p.cooling_efficiency)
+    assert p.elec_per_unit_cool == pytest.approx(p._electric_max * p.cooling_efficiency)
+    room = Room(name="Living Room", thermal_mass=1e6, r_external=0.05, temperature=24.0, setpoint=24.0)
+    sde = HouseThermalSDE(HouseModel([room]), [p], dt=900.0)
+    cooling = sde.room_power_trace(np.array([-0.4]), 25.0)["Living Room"]
+    heating = sde.room_power_trace(np.array([0.4]), 25.0)["Living Room"]
+    assert cooling["eer"] == pytest.approx(mid, abs=0.01)
+    assert "eer" not in heating

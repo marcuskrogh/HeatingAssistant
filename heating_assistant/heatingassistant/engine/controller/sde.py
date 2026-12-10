@@ -1172,6 +1172,14 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
                 bucket["q"] += float(src.thermal_power(u_j, outdoor_temp))
             bucket["qh"] += float(src.thermal_power(1.0, outdoor_temp))
             bucket["p"] += float(src.electrical_power(u_j, outdoor_temp))
+            eer_of = getattr(src, "eer", None)
+            if u_j < 0.0 and callable(eer_of):
+                try:
+                    eer = eer_of(outdoor_temp)
+                except Exception:  # pragma: no cover - defensive
+                    eer = None
+                if eer is not None:
+                    bucket["eer"] = float(eer)
             bounds = getattr(src, "datasheet_bounds", None)
             if callable(bounds):
                 try:
@@ -1197,6 +1205,8 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             if "ds_h" in bucket:
                 row["datasheet_max_heating_power_W"] = round(bucket["ds_h"], 1)
                 row["datasheet_max_cooling_power_W"] = round(bucket["ds_c"], 1)
+            if "eer" in bucket:
+                row["eer"] = round(bucket["eer"], 2)
             out[name] = row
         return out
 

@@ -61,6 +61,16 @@ _COOL_MIN_OUTDOOR_C = -10.0
 # ESTIMATED: rated-frequency Q (kW) from OBH768F p. 25–26, scaled by
 # 3500/3000 so 21 °C (3.00 kW) lands on the 3.5 kW datasheet cap.
 _COOL_SCALE = _COOL_CAP_W / 3.00
+# DATASHEET: OBH768F p. 7 rating, 2.5 kW at 485 W. A different operating
+# point from the rated-frequency curve below (EER 5.15 = 2500/485).
+_RATED_COOLING_EER = 2500.0 / 485.0
+# DATASHEET endpoints: OBH768F p. 25–26 rated-frequency EER, about 7.5 at
+# 21 °C and about 4.0 at 46 °C. ESTIMATED: linear between those endpoints.
+# There is no maximum-frequency EER table.
+_EER_POINTS = (
+    (21.0, 7.5),
+    (46.0, 4.0),
+)
 _COOL_RATED_POINTS = (
     (21.0, 3.00 * _COOL_SCALE),
     (25.0, 2.88 * _COOL_SCALE),
@@ -151,6 +161,30 @@ class DatasheetHeatPumpModel:
             if t <= t1:
                 return q0 + (q1 - q0) * (t - t0) / (t1 - t0)
         return _COOL_RATED_POINTS[-1][1]
+
+    def eer(self, outdoor_temp: float) -> float | None:
+        """Rated-frequency cooling EER at this outdoor temperature.
+
+        None below the −10 °C cooling limit. Not the heating COP, and not
+        the planner's electrical cost. The p. 7 rating (:data:`rated_eer`,
+        5.15 at 2.5 kW / 485 W) is a separate point and is not on this curve.
+        """
+
+        t = float(outdoor_temp)
+        if t < _COOL_MIN_OUTDOOR_C:
+            return None
+        if t <= _EER_POINTS[0][0]:
+            return _EER_POINTS[0][1]
+        if t >= _EER_POINTS[-1][0]:
+            return _EER_POINTS[-1][1]
+        (t0, e0), (t1, e1) = _EER_POINTS
+        return e0 + (e1 - e0) * (t - t0) / (t1 - t0)
+
+    @property
+    def rated_eer(self) -> float:
+        """OBH768F p. 7: 2.5 kW / 485 W."""
+
+        return _RATED_COOLING_EER
 
     # -- electrical power from heat -----------------------------------------
     def _p_steady(self, heat: float, outdoor_temp: float) -> float:
