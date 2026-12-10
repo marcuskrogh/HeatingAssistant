@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.10
+
+- Constraint limits on the room page and the Tuning preview are shown only as shading. The heating and cooling power limits still follow outdoor temperature over the history window and the forecast, and the comfort band is unchanged. The boundary lines on those limits, and the dashed datasheet limit lines, are no longer drawn (PR #764).
+
 # 2026.12.9
 
 - Fixes the artificially low heat-pump limits in the Living Room. Since 2026.12.5 the planner and the plots used the meter-fitted pump: heating capped by a 2340 W fitted value (about 2.3 kW at 7 °C, rising to about 3.5 kW only as it got colder) and cooling fixed at 1.16 kW. A one-time update now puts the Mitsubishi MSZ-LN25 on its datasheet limits: heating follows the datasheet capacity curve (6.3 kW at 7 °C, 5.3 kW at 0 °C, 3.2 kW at −15 °C) with a coefficient of performance that depends on outdoor temperature and load, and cooling follows the datasheet envelope (3.5 kW between −10 °C and 21 °C, tapering above, none below −10 °C). The previous pump is kept as one Revert entry in the parameter history (PRs #750, #757, #762).
