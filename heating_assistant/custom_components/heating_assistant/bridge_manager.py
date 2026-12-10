@@ -35,6 +35,7 @@ from .mqtt_topics import (
     entities as entities_topic,
     notify_service_call,
     status as status_topic,
+    step_test_status,
     tag_in,
     tag_out,
 )
@@ -128,6 +129,10 @@ class _BridgeManager:
         self._status_unsub: Callable[[], None] | None = None
         self._notify_unsub: Callable[[], None] | None = None
         self._restart_poll_unsub: Callable[[], None] | None = None
+        self._step_test_unsub: Callable[[], None] | None = None
+        self._step_test_status: dict[str, Any] = {"rooms": {}}
+        self._step_test_listeners: list[Callable[[dict[str, Any]], None]] = []
+        self._step_test_waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._inbound_bindings: list[tuple[str, str]] = []
 
     async def async_start(self) -> None:
@@ -168,6 +173,14 @@ class _BridgeManager:
                 qos=QOS,
             )
         )
+        self._step_test_unsub = await _maybe_await(
+            mqtt.async_subscribe(
+                self.hass,
+                step_test_status(self.instance_id),
+                self._async_step_test_status,
+                qos=QOS,
+            )
+        )
         self._restart_poll_unsub = async_track_time_interval(
             self.hass,
             self._async_poll_restart_issue,
@@ -190,6 +203,13 @@ class _BridgeManager:
         if self._notify_unsub is not None:
             self._notify_unsub()
             self._notify_unsub = None
+        if self._step_test_unsub is not None:
+            self._step_test_unsub()
+            self._step_test_unsub = None
+        for waiter in self._step_test_waiters.values():
+            if not waiter.done():
+                waiter.cancel()
+        self._step_test_waiters.clear()
         while self._event_unsubs:
             self._event_unsubs.pop()()
         if self._binding_unsub is not None:
@@ -520,6 +540,79 @@ class _BridgeManager:
             entity_id,
             value,
         )
+
+    def listen_step_test(self, listener: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
+        """Register a sensor platform callback. It is called with the latest status."""
+
+        self._step_test_listeners.append(listener)
+        listener(self._step_test_status)
+
+        def _unsubscribe() -> None:
+            try:
+                self._step_test_listeners.remove(listener)
+            except ValueError:
+                pass
+
+        return _unsubscribe
+
+    async def _async_step_test_status(self, message: Any) -> None:
+        try:
+            payload = json.loads(message.payload)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            _LOGGER.warning("Ignoring invalid step-test status: %s", exc)
+            return
+        if not isinstance(payload, dict):
+            return
+        self._step_test_status = payload
+        for listener in list(self._step_test_listeners):
+            try:
+                listener(payload)
+            except Exception:
+                _LOGGER.exception("Step-test sensor update failed")
+        reply = payload.get("reply")
+        if isinstance(reply, dict):
+            request_id = reply.get("request_id")
+            waiter = self._step_test_waiters.get(request_id) if isinstance(request_id, str) else None
+            if waiter is not None and not waiter.done():
+                waiter.set_result(reply)
+
+    async def async_call_step_test(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Publish a step-test command and wait briefly for the App's reply."""
+
+        import uuid
+
+        request_id = uuid.uuid4().hex
+        payload = {**body, "request_id": request_id}
+        loop = asyncio.get_running_loop()
+        waiter: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._step_test_waiters[request_id] = waiter
+        try:
+            try:
+                encoded = json.dumps(payload, default=str)
+            except (TypeError, ValueError) as exc:
+                return {"ok": False, "error": f"step test data could not be sent: {exc}"}
+            await _maybe_await(
+                mqtt.async_publish(
+                    self.hass,
+                    cmd(self.instance_id, "step_test"),
+                    encoded,
+                    qos=QOS,
+                    retain=False,
+                )
+            )
+            return await asyncio.wait_for(waiter, timeout=5.0)
+        except TimeoutError:
+            return {
+                "ok": True,
+                "pending": True,
+                "request_id": request_id,
+                "error": (
+                    "The Heating Assistant App did not answer within 5 seconds. "
+                    "Confirm the App is running, then check the step-test sensor."
+                ),
+            }
+        finally:
+            self._step_test_waiters.pop(request_id, None)
 
     def _clear_binding_subscriptions(self) -> None:
         while self._binding_subs:

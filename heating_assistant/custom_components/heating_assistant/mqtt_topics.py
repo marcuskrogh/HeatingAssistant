@@ -72,6 +72,19 @@ def cmd(instance_id: str, name: str) -> str:
     return f"{TOPIC_ROOT}/{instance_id}/cmd/{name}"
 
 
+def step_test_cmd(instance_id: str) -> str:
+    """App command topic for start, stop, and export of a step test."""
+
+    return cmd(instance_id, "step_test")
+
+
+def step_test_status(instance_id: str) -> str:
+    """Retained step-test status. The bridge mirrors this onto sensors."""
+
+    _validate_part(instance_id, "instance_id")
+    return f"{TOPIC_ROOT}/{instance_id}/step_test/status"
+
+
 def notify_service_call(payload: Mapping[str, Any]) -> tuple[str, dict[str, str]] | None:
     """Map an App notify MQTT object to a persistent_notification service call.
 

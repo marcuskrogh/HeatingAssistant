@@ -74,11 +74,16 @@ Give the controller one control cycle (default **15 minutes**) to plan and actua
 | **System status** | MQTT / API health, bindings, MPC ops |
 | **Configuration** | Rooms, heat sources, environment, display |
 
+A **step test** holds one room's heater at a sequence of setpoints and writes
+the samples to a file under the Home Assistant config directory. Start and
+stop it from Developer tools. See [Step test](docs/STEP-TEST.md).
+
 ## Documentation
 
 | Document | Contents |
 |----------|----------|
 | [Configuration](docs/CONFIGURATION.md) | Panel settings reference |
+| [Step test](docs/STEP-TEST.md) | Run a heating step test and collect the data |
 | [Tuning](docs/TUNING.md) | Parameter estimation and MPC tuning |
 | [Theory](docs/THEORY.md) | Thermal model, solar, MPC, estimator |
 | [Development](docs/DEVELOPMENT.md) | Architecture, versioning, tests |
