@@ -98,6 +98,8 @@ def _source_snapshot(heat_sources: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
                 "min_load_fraction": float(getattr(source, "min_load_fraction", 0.0)),
                 "elec_temp_coeff": float(getattr(source, "elec_temp_coeff", 0.0)),
                 "hvac_mode": str(getattr(source, "hvac_mode", "") or "heat"),
+                # Datasheet mode (capacity curve + load-dependent COP); {} = off.
+                "datasheet": dict(getattr(source, "datasheet", {}) or {}),
             }
         snapshot[str(name)] = entry
     return snapshot
@@ -454,6 +456,9 @@ def _apply_heat_pump_models(
         mode = model.get("hvac_mode")
         if isinstance(mode, str) and mode.strip():
             kwargs["hvac_mode"] = mode.strip()
+        datasheet = model.get("datasheet")
+        if isinstance(datasheet, Mapping):
+            kwargs["datasheet"] = dict(datasheet)
         if kwargs:
             setter(**kwargs)
 

@@ -1,0 +1,125 @@
+{
+ "entity_id": "sensor.heat_pump_room_temperature",
+ "period": {
+  "start": "2026-12-06T21:00:00+01:00",
+  "end": "2026-12-07T03:14:56.281970+00:00"
+ },
+ "states": [
+  {
+   "state": "26.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-06T21:00:00+01:00",
+   "last_changed": "2026-12-06T21:00:00+01:00"
+  },
+  {
+   "state": "25.5",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-06T22:39:47.774740+01:00",
+   "last_changed": "2026-12-06T22:39:47.774740+01:00"
+  },
+  {
+   "state": "25.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-06T23:09:52.683450+01:00",
+   "last_changed": "2026-12-06T23:09:52.683450+01:00"
+  },
+  {
+   "state": "24.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-06T23:39:55.739888+01:00",
+   "last_changed": "2026-12-06T23:39:55.739888+01:00"
+  },
+  {
+   "state": "23.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-06T23:54:57.972792+01:00",
+   "last_changed": "2026-12-06T23:54:57.972792+01:00"
+  },
+  {
+   "state": "24.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-06T23:55:00.808948+01:00",
+   "last_changed": "2026-12-06T23:55:00.808948+01:00"
+  },
+  {
+   "state": "24.5",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-07T00:40:05.805253+01:00",
+   "last_changed": "2026-12-07T00:40:05.805253+01:00"
+  },
+  {
+   "state": "25.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-07T00:55:08.378921+01:00",
+   "last_changed": "2026-12-07T00:55:08.378921+01:00"
+  },
+  {
+   "state": "unavailable",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-07T02:56:31.195394+01:00",
+   "last_changed": "2026-12-07T02:56:31.195394+01:00"
+  },
+  {
+   "state": "25.0",
+   "attributes": {
+    "state_class": "measurement",
+    "unit_of_measurement": "\u00b0C",
+    "device_class": "temperature",
+    "friendly_name": "HeatPump Room temperature"
+   },
+   "last_updated": "2026-12-07T03:11:30.844808+01:00",
+   "last_changed": "2026-12-07T03:11:30.844808+01:00"
+  }
+ ],
+ "total_count": 10,
+ "offset": 0,
+ "limit": 1000,
+ "count": 10,
+ "has_more": false,
+ "next_offset": null
+}

@@ -840,12 +840,19 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
     def _unfiltered_dfdu(self, src, j: int, eff_u: float, outdoor_temp: float) -> float:
         """∂f_air/∂u for an unfiltered source at the current effective fraction."""
         i_cap = self._C_cap[self._src_room_idx[j]]
+        datasheet = bool(getattr(src, "uses_datasheet", False))
         if not self._src_can_cool[j]:
+            if datasheet:
+                # Heat is nonlinear in the command: use the local slope.
+                return src.heat_slope(max(0.0, eff_u), outdoor_temp) / i_cap
             slope = src.thermal_power(1.0, outdoor_temp) - src.thermal_power(0.0, outdoor_temp)
             return slope / i_cap
         q_heat = src.thermal_power(1.0, outdoor_temp)
         q_heat_zero = src.thermal_power(0.0, outdoor_temp)
-        heat_slope = q_heat - q_heat_zero
+        heat_slope = (
+            src.heat_slope(max(0.0, eff_u), outdoor_temp)
+            if datasheet else q_heat - q_heat_zero
+        )
         q_cool = src._q_cool_const
         if q_heat > 0.0 and q_cool > 0.0:
             # Piecewise-linear curve φ(u) = q_heat·u (u ≥ 0) /
@@ -1222,6 +1229,14 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             # Required power [W] to neutralise the net heat loss in this room.
             # drift_zero[i] < 0 means the room is losing heat → q_req > 0.
             q_req = -drift_zero[i] * self._C_cap[i]
+
+            if getattr(src, "uses_datasheet", False):
+                # Nonlinear heat map (no heat at command 0): exact inverse.
+                if q_req >= 0.0:
+                    u_eq[j] = src.command_for_heat(q_req, outdoor_temp)
+                elif self._src_can_cool[j] and src._q_cool_const > 0.0:
+                    u_eq[j] = max(-1.0, q_req / src._q_cool_const)
+                continue
 
             if self._src_can_cool[j]:
                 q_heat = src.thermal_power(1.0, outdoor_temp)
