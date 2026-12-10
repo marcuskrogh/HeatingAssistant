@@ -1,4 +1,4 @@
-import { TimeSeriesChart, makeDataset, historyToDataPoints } from '../components/time-series-chart.js?v=158';
+import { TimeSeriesChart, makeDataset, historyToDataPoints } from '../components/time-series-chart.js?v=159';
 import { CHART_HEIGHT_PRIMARY, CHART_HEIGHT_SECONDARY } from '../components/chart-theme.js?v=157';
 import { createKpiCard, updateKpiCard } from '../components/kpi-card.js?v=124';
 import { createCollapsible } from '../components/collapsible.js?v=124';
@@ -16,7 +16,7 @@ import {
   updateEstimationParams,
 } from '../ha-services.js?v=172';
 import { DEFAULTS, CONFIG_ENTITY, valuesEqual } from './sysid-shared.js?v=125';
-import { setupDatasetsAndExperiments, buildEkfChart, buildOlChart, formatMass } from './sysid-datasets.js?v=146';
+import { setupDatasetsAndExperiments, buildEkfChart, buildOlChart, formatMass } from './sysid-datasets.js?v=178';
 import {
   actionsCardHtml,
   paramsCardHtml,
@@ -397,6 +397,18 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   // setup below; it updates the "using dataset …" note.
   let selectedDatasetId = null;
   let renderDatasetSelection = () => {};
+  // Load writes the datetime fields itself. That write can emit change, and
+  // a change from the user means "leave the loaded dataset". Ignore the
+  // write Load just performed.
+  let suppressDatasetClear = false;
+  const preserveDatasetSelection = (applyWindow) => {
+    suppressDatasetClear = true;
+    try {
+      applyWindow();
+    } finally {
+      suppressDatasetClear = false;
+    }
+  };
   const setSelectedDataset = (id, label) => {
     selectedDatasetId = id;
     renderDatasetSelection(label || '');
@@ -425,7 +437,10 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   // That format is "YYYY-MM-DDTHH:MM" in local time (no timezone suffix).
   function _toDatetimeLocal(date) {
     const pad = (n) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    // Seconds are required. A minute-only value is ignored by mobile
+    // datetime-local inputs, so Load would leave the fields on the live
+    // horizon while the plots already showed the dataset.
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
   }
 
   function _initWindowDefaults() {
@@ -467,15 +482,19 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
   windowModeCustomBtn.addEventListener('click', () => _applyWindowMode('custom'));
 
   // Persist datetime values on change so they survive navigation.
-  windowStartInput.addEventListener('change', () => {
-    try { localStorage.setItem(_WINDOW_START_KEY, windowStartInput.value); } catch (_) {}
+  function onWindowFieldEdited(event, storageKey, value) {
+    try { localStorage.setItem(storageKey, value); } catch (_) {}
+    // Programmatic assignment (Load) is not a user edit. isTrusted is false
+    // for those events, including ones dispatched after the click returns.
+    if (suppressDatasetClear || !event.isTrusted) return;
     userEditing = true;
     clearSelectedDataset();
+  }
+  windowStartInput.addEventListener('change', (event) => {
+    onWindowFieldEdited(event, _WINDOW_START_KEY, windowStartInput.value);
   });
-  windowEndInput.addEventListener('change', () => {
-    try { localStorage.setItem(_WINDOW_END_KEY, windowEndInput.value); } catch (_) {}
-    userEditing = true;
-    clearSelectedDataset();
+  windowEndInput.addEventListener('change', (event) => {
+    onWindowFieldEdited(event, _WINDOW_END_KEY, windowEndInput.value);
   });
 
   // Quick-preset buttons (Last 1h / 6h / 12h / 24h).
@@ -522,6 +541,14 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       [`solar_scale_${roomSlug}`]: parseFloat(solarScaleInput.value),
     };
 
+    // A loaded dataset is the whole run. The datetime fields and the horizon
+    // box stay on screen for the live window; sending them as well let a
+    // stale one-day range clip the snapshot.
+    if (selectedDatasetId) {
+      params.dataset_id = selectedDatasetId;
+      return params;
+    }
+
     if (windowMode === 'custom' && windowStartInput.value && windowEndInput.value) {
       // Convert datetime-local (local time) to UNIX timestamp.
       const startTs = new Date(windowStartInput.value).getTime() / 1000;
@@ -534,7 +561,6 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
       params.horizon_hours = parseFloat(horizonInput.value);
     }
 
-    if (selectedDatasetId) params.dataset_id = selectedDatasetId;
     return params;
   }
 
@@ -1111,7 +1137,7 @@ export function renderIdentificationDetail(container, roomSlug, rooms, state, co
     windowStartInput, windowEndInput, horizonInput, applyWindowMode: _applyWindowMode,
     getWindowMode: () => windowMode,
     toDatetimeLocal: _toDatetimeLocal,
-    setSelectedDataset, clearSelectedDataset,
+    setSelectedDataset, clearSelectedDataset, preserveDatasetSelection,
     onDatasetSelectionRenderer: (fn) => { renderDatasetSelection = fn; },
     getSelectedDatasetId: () => selectedDatasetId,
     runAutoIdentification,

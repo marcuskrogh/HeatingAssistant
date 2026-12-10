@@ -3,13 +3,13 @@ import {
   forecastToDataPoints,
   forecastToEnabledPoints,
   loadChartJs,
-} from '../components/time-series-chart.js?v=158';
+} from '../components/time-series-chart.js?v=159';
 import { CHART_HEIGHT_PRIMARY, CHART_HEIGHT_SECONDARY } from '../components/chart-theme.js?v=157';
 import {
   buildTemperatureChart,
   buildPowerChart,
   buildDisturbanceChart,
-} from '../charts/mpc-preview-charts.js?v=158';
+} from '../charts/mpc-preview-charts.js?v=159';
 import {
   updateControllerTuning,
   updateEstimationParams,

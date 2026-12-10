@@ -203,6 +203,16 @@ class WiringMixin:
         else:
             self.options.pop("price_tag", None)
 
+        # Sensors a step test logs (electrical power, energy counter). Kept
+        # across wiring rebuilds so the bridge continues to publish them.
+        meters = self.options.get("step_test_meter_entities") or []
+        if isinstance(meters, str):
+            meters = [meters]
+        if isinstance(meters, list):
+            for entity_id in meters:
+                if isinstance(entity_id, str) and entity_id.strip():
+                    bind(entity_id, "in", self._entity_tag(entity_id))
+
         # Known system tags that are fully regenerated from entity fields —
         # never keep a stale leftover if the entity was cleared.
         regenerated_system_tags = {

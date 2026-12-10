@@ -45,8 +45,9 @@ def build_app_forecast_payload(
     Each step's ``heating_capacity`` is the heat limit at that step's outdoor
     temperature: from the plan's ``power_trace`` when present, else from
     ``room_capacity(room, outdoor)``, else the current capacity. Steps also
-    carry ``max_heating_power_W``, ``max_cooling_power_W``,
-    ``electrical_power_W`` and ``cop`` when the plan has a power trace.
+    carry ``delivered_thermal_power_W``, ``max_heating_power_W``,
+    ``max_cooling_power_W``, ``electrical_power_W`` and ``cop`` when the plan
+    has a power trace.
     """
 
     now = now or datetime.now(timezone.utc)
@@ -435,6 +436,7 @@ def _merge_datasheet_bounds(
 
 
 _TRACE_KEYS = (
+    "delivered_thermal_power_W",
     "max_heating_power_W",
     "max_cooling_power_W",
     "electrical_power_W",
