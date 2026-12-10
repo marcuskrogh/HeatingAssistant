@@ -4,6 +4,13 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.9
+
+- Fixes the artificially low heat-pump limits in the Living Room. Since 2026.12.5 the planner and the plots used the meter-fitted pump: heating capped by a 2340 W fitted value (about 2.3 kW at 7 °C, rising to about 3.5 kW only as it got colder) and cooling fixed at 1.16 kW. A one-time update now puts the Mitsubishi MSZ-LN25 on its datasheet limits: heating follows the datasheet capacity curve (6.3 kW at 7 °C, 5.3 kW at 0 °C, 3.2 kW at −15 °C) with a coefficient of performance that depends on outdoor temperature and load, and cooling follows the datasheet envelope (3.5 kW between −10 °C and 21 °C, tapering above, none below −10 °C). The previous pump is kept as one Revert entry in the parameter history (PRs #750, #757, #762).
+- Command 0 now means off: the heat pump no longer delivers a minimum load at zero command, and a zero command switches the climate entity to `off`. Switching back on waits 15 minutes after the last mode change. There is no dead band and no hysteresis band (PR #759).
+- The tooltip and API show the cooling efficiency (EER) on cooling steps; the planner's electricity cost is unchanged (PR #760).
+- The room power plot draws the heating and cooling limits over the history window as well as the forecast, with visible edge lines on the shaded limits and a tighter power axis (PRs #756, #761).
+
 # 2026.12.8
 
 - A room can run a step test from Home Assistant (`heating_assistant.start_step_test` and `stop_step_test`). You set a start, a hard end, and blocks that are either a temperature offset or an absolute setpoint, plus a duration. The offset is taken once from the heater's own room-temperature reading and that same target is written again every five minutes, so a later reading does not move the setpoint. If the heater is unavailable, the schedule stays on the clock and writing resumes when it returns. The room returns to normal control at the hard end, when you stop the test, if the heater stays unavailable for 30 minutes, or if a room temperature sensor leaves 17–26 °C. Samples and a metadata file are written under `/config/heating_assistant/experiments/<room>/`. Restart Home Assistant Core once after this update so the new actions and the step-test sensor load.
