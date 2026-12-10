@@ -23,13 +23,22 @@ __all__ = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     manager = _BridgeManager(hass, entry)
-    await manager.async_start()
     hass.data.setdefault(DOMAIN, {}).setdefault(DATA_MANAGERS, {})[entry.entry_id] = manager
+    from .step_test_services import async_register_step_test_services
+
+    await async_register_step_test_services(hass)
+    # Sensors subscribe before the bridge so a retained status is not missed.
+    await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    await manager.async_start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    unloaded = await hass.config_entries.async_unload_platforms(entry, ["sensor"])
     manager = hass.data.get(DOMAIN, {}).get(DATA_MANAGERS, {}).pop(entry.entry_id, None)
     if manager is not None:
         await manager.async_stop()
-    return True
+    from .step_test_services import async_unregister_step_test_services
+
+    await async_unregister_step_test_services(hass)
+    return unloaded

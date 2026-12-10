@@ -669,10 +669,13 @@ async def handle_run_sysid_simulation(runtime: Any, data: Mapping[str, Any]) -> 
     if dataset_id:
         history = await resolve_history(runtime, dataset_id=str(dataset_id))
         # The loaded dataset is the window. Leaving window_spec unset makes
-        # run_sysid_ekf keep only the trailing default horizon (6 h).
-        if window_start is not None and window_end is not None:
-            window_spec = (float(window_start), float(window_end))
-        elif history:
+        # run_sysid_ekf keep only the trailing default horizon (6 h). The
+        # page also sends its datetime range, which on a phone often stays
+        # the live horizon (about a day, or six hours) and does not cover
+        # the snapshot. Clipping to that range drops the dataset — or finds
+        # no samples at all — while heating_power is still taken from the
+        # full snapshot.
+        if history:
             window_spec = (
                 float(history[0]["timestamp"]),
                 float(history[-1]["timestamp"]),
@@ -720,10 +723,14 @@ async def handle_run_sysid_simulation(runtime: Any, data: Mapping[str, Any]) -> 
         for room_data in per_room.values():
             if isinstance(room_data, dict):
                 room_data["horizon_steps"] = result.get("horizon_steps", horizon_steps)
-                if window_start is not None:
-                    room_data["window_start"] = float(window_start)
-                if window_end is not None:
-                    room_data["window_end"] = float(window_end)
+                if dataset_id and window_spec is not None:
+                    room_data["window_start"] = float(window_spec[0])
+                    room_data["window_end"] = float(window_spec[1])
+                else:
+                    if window_start is not None:
+                        room_data["window_start"] = float(window_start)
+                    if window_end is not None:
+                        room_data["window_end"] = float(window_end)
         room_filter = values.get("room_name")
         if room_filter:
             canonical = _resolve_room(runtime, str(room_filter))
@@ -740,6 +747,9 @@ async def handle_run_open_loop_simulation(runtime: Any, data: Mapping[str, Any])
 
     dataset_id = values.get("dataset_id")
     if dataset_id:
+        # Snapshot records only. window_start, window_end, and horizon_hours
+        # on this request are the page's live-history controls and must not
+        # replace the loaded dataset.
         history = await resolve_history(runtime, dataset_id=str(dataset_id))
     elif window_start is not None and window_end is not None:
         history = await resolve_history(

@@ -1155,7 +1155,8 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
         is the cooling magnitude at full cooling command (0 when the room
         cannot cool). ``electrical_power_W`` is the draw at the planned command.
         ``cop`` is delivered heat over electrical power, ``None`` when the draw
-        is about zero.
+        is about zero. ``delivered_thermal_power_W`` is the planned heat at
+        this step: positive heats, negative cools.
         """
         traced: Dict[str, Dict[str, float]] = {
             name: {"q": 0.0, "qh": 0.0, "qc": 0.0, "p": 0.0}
@@ -1176,6 +1177,7 @@ class HouseThermalSDE(ContinuousDiscreteSDE):
             electrical = bucket["p"]
             cop = round(abs(bucket["q"]) / electrical, 3) if electrical > 1.0 else None
             out[name] = {
+                "delivered_thermal_power_W": round(bucket["q"], 1),
                 "max_heating_power_W": round(bucket["qh"], 1),
                 "max_cooling_power_W": round(bucket["qc"], 1),
                 "electrical_power_W": round(electrical, 1),

@@ -23,6 +23,9 @@ THIN_FILES=(
   restart_issue.py
   strings.json
   icon.svg
+  sensor.py
+  services.yaml
+  step_test_services.py
 )
 
 for required in "${CONFIG}" "${DOCKERFILE}" "${ROOT}/pyproject.toml" "${SRC_PACKAGE}" "${SRC_INTEGRATION}" "${ROOT}/README.md"; do
@@ -167,11 +170,14 @@ for name in (
     "config_flow.py",
     "version_sync.py",
     "update.py",
-    "strings.json",
-    "repairs.py",
-    "restart_issue.py",
-    "icon.svg",
-):
+        "strings.json",
+        "repairs.py",
+        "restart_issue.py",
+        "icon.svg",
+        "sensor.py",
+        "services.yaml",
+        "step_test_services.py",
+    ):
     shutil.copy2(src_integration / name, dst_integration / name)
 brand_src = src_integration / "brand"
 if brand_src.is_dir():

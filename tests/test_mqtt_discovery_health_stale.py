@@ -40,16 +40,18 @@ def test_no_error_stays_none() -> None:
 def test_settings_services_are_app_services_not_core_services() -> None:
     """update_controller_tuning and update_system_config belong to the App.
 
-    The thin integration registers no Home Assistant services; the Tuning panel
-    and any script call POST /api/services on the App (``apply_service``).
-    Calling them as ``heating_assistant.<name>`` in Core is HTTP 400 by design.
+    The thin integration registers step-test services, which forward to the
+    App. Tuning and system config stay on POST /api/services (``apply_service``).
+    Calling those as ``heating_assistant.<name>`` in Core is HTTP 400 by design.
     """
 
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "custom_components" / "heating_assistant"
     text = "\n".join(p.read_text(encoding="utf-8") for p in root.glob("*.py"))
-    assert "async_register" not in text
+    for name in ("update_controller_tuning", "update_system_config"):
+        assert name not in text
+    assert "start_step_test" in text
     runtime = (Path(__file__).resolve().parents[1] / "heatingassistant" / "app" / "runtime.py").read_text(encoding="utf-8")
     for name in ("update_controller_tuning", "update_system_config"):
         assert f'"{name}"' in runtime

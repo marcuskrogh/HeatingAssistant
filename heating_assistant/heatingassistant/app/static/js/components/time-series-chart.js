@@ -127,6 +127,10 @@ export class TimeSeriesChart {
     // Shaded identification-experiment window(s) drawn behind the data; kept on
     // the instance so they survive dataset-only updates and chart re-renders.
     this._bands = [];
+    // Optional extra tooltip lines below the series values (for example the
+    // coefficient of performance on the power plot).  Kept on the instance so
+    // forecast refreshes can swap it without rebuilding the chart.
+    this._tooltipAfterBody = null;
   }
 
   async render(datasets, dynamicLimits) {
@@ -205,6 +209,12 @@ export class TimeSeriesChart {
     }
   }
 
+  /** Set a function ``(tooltipItems) => string[]`` whose lines are shown under
+   *  the series values in the tooltip.  Pass ``null`` to clear it. */
+  setTooltipAfterBody(fn) {
+    this._tooltipAfterBody = typeof fn === 'function' ? fn : null;
+  }
+
   destroy() {
     if (this._chart) {
       this._chart.destroy();
@@ -263,6 +273,10 @@ export class TimeSeriesChart {
     }
 
     this._applyAxisFormatting(opts);
+    opts.plugins.tooltip.callbacks = {
+      ...(opts.plugins.tooltip.callbacks || {}),
+      afterBody: (items) => (this._tooltipAfterBody ? this._tooltipAfterBody(items) : []),
+    };
     applyPluginFilters(opts);
 
     if (this._config.alignGroup) {

@@ -4,6 +4,20 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.8
+
+- A room can run a step test from Home Assistant (`heating_assistant.start_step_test` and `stop_step_test`). You set a start, a hard end, and blocks that are either a temperature offset or an absolute setpoint, plus a duration. The offset is taken once from the heater's own room-temperature reading and that same target is written again every five minutes, so a later reading does not move the setpoint. If the heater is unavailable, the schedule stays on the clock and writing resumes when it returns. The room returns to normal control at the hard end, when you stop the test, if the heater stays unavailable for 30 minutes, or if a room temperature sensor leaves 17–26 °C. Samples and a metadata file are written under `/config/heating_assistant/experiments/<room>/`. Restart Home Assistant Core once after this update so the new actions and the step-test sensor load.
+
+# 2026.12.7
+
+- Each forecast step now includes the planned delivered heat (`delivered_thermal_power_W`), in addition to the heat limits, electrical power and coefficient of performance already published in 2026.12.5 (PR #736).
+- Solar-forecast timestamps that have a timezone are converted to UTC before the sun position is calculated, so a Copenhagen-local time is no longer treated as UTC (PR #738).
+- The power plots on the room page and the Tuning preview keep their original design. The heat pump's time-varying heating and cooling limits are shown only as light red shading, with electrical power and the coefficient of performance in the tooltip (PR #739). The living-room heat limit in those plots stays the meter-fitted value from 2026.12.5 until the datasheet re-fit in PR #750.
+
+# 2026.12.6
+
+- On the Parameter estimation page, loading a stored dataset and then running Open loop, Open loop simulation, or EKF reconstruction uses that dataset. The plots already followed the loaded set; the run had kept the live window.
+
 # 2026.12.5
 
 - Heaters have no scaling term any more (`power_scale` is removed for every heat source). A stored value is dropped on load. Parameter estimation no longer fits a heater scale; a mismatch is carried by the room parameters.

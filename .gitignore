@@ -35,6 +35,8 @@ docs/*
 !docs/agents/**
 !docs/perf/
 !docs/perf/**
+!docs/plans/
+!docs/plans/**
 
 # Claude Code internal
 .claude/

@@ -65,7 +65,8 @@ def solar_angles(
     Parameters
     ----------
     dt : datetime
-        Local solar time (aware or naive – naive is treated as UTC).
+        UTC, or any aware clock. Aware values are converted to UTC.
+        Naive values are treated as UTC.
     latitude : float
         Geographic latitude in degrees (positive = North).
     longitude : float
@@ -81,6 +82,8 @@ def solar_angles(
     """
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
 
     # Convert to UTC solar time
     n = _day_of_year(dt)

@@ -16,6 +16,8 @@ All tag payloads use QoS 1 and JSON:
 | `heatingassistant/{instance_id}/tag/{tag}/in` | No | HA thin bridge | App | HA entity state telemetry for a bound tag. |
 | `heatingassistant/{instance_id}/tag/{tag}/out` | No | App | HA thin bridge | App command/value for a bound HA entity. |
 | `heatingassistant/{instance_id}/cmd/{name}` | No | App or operator | App | Instance command channel such as reload. |
+| `heatingassistant/{instance_id}/cmd/step_test` | No | Thin bridge | App | Start, stop, or export a step test. |
+| `heatingassistant/{instance_id}/step_test/status` | Yes | App | Thin bridge | Per-room step-test state, block, time left, and data-file path. |
 | `heatingassistant/{instance_id}/status` | Yes | App | HA bridge/operator | Runtime health and current room summary. Also triggers a Restart required **repair** check on the thin integration. |
 | `homeassistant/update/heatingassistant_restart/config` | Yes | App | HA MQTT discovery | Empty retained payload (tombstone). Restart required is a Settings repair, not an Update entity. |
 | `heatingassistant/{instance_id}/bindings` | Yes | App | HA thin bridge | Binding map for HA entity/tag bridge setup. |
