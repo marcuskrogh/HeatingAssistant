@@ -878,3 +878,123 @@ def apply_no_power_scale(options: MutableMapping[str, Any]) -> bool:
         _sync_explicit_history(options, active, new_active, previous)
     drop_power_scale(options)
     return True
+
+
+#: 10 Dec 2026: the Living Room heat pump moves onto the Mitsubishi datasheet
+#: model. Its heating limit is the datasheet capacity curve (6.3 kW at 7 °C,
+#: 3.2 kW at -15 °C) and its cooling limit the datasheet cooling envelope (up
+#: to 3.5 kW), instead of the meter-fitted 2340 W rated heat and the
+#: 399 W x cooling_cop (about 1.16 kW) cooling constant. The command is the
+#: share of the maximum electrical power (no measured command shares), so
+#: ``u = 1`` reaches the datasheet maximum and ``u = -1`` the cooling envelope.
+#: The setpoint-offset actuation is unchanged. Room parameters are unchanged.
+DATASHEET_MIGRATION = "living_datasheet_pump_2026-12-10"
+_DATASHEET_TIME = "2026-12-10T00:00:00+00:00"
+_DATASHEET_SOURCE = "datasheet-pump-2026-12-10"
+_RATED_KEYS = ("max_power", "cop_rated", "cop_temp_ref", "min_load_fraction", "elec_temp_coeff")
+
+#: The pump keys the migration writes: the datasheet set without the measured
+#: command shares.
+LIVING_HEAT_PUMP_DATASHEET_LIMITS: dict[str, Any] = {
+    k: v for k, v in LIVING_HEAT_PUMP_DATASHEET.items() if not k.startswith("command_share")
+}
+
+
+def _datasheet_mapping(pump: Mapping[str, Any]) -> dict[str, Any]:
+    """Snapshot ``datasheet`` mapping of a source config (``{}`` = off)."""
+
+    if not pump.get("capacity_curve"):
+        return {}
+    out: dict[str, Any] = {"capacity_curve": [list(map(float, pt)) for pt in pump["capacity_curve"]]}
+    for key in (
+        "cop_rated_heat",
+        "cop_rating_indoor",
+        "cop_indoor_temp",
+        "cop_approach_k_per_kw",
+        "cop_aux_power",
+        "min_heat",
+        "cycling_degradation",
+        "command_share_zero",
+        "command_share_full",
+    ):
+        if pump.get(key) is not None:
+            out[key] = float(pump[key])
+    return out
+
+
+def apply_living_datasheet_pump(options: MutableMapping[str, Any]) -> bool:
+    """Put the Living Room heat pump on its datasheet limits, once.
+
+    Runs for each Living Room heat pump that has no ``capacity_curve``. The
+    pump config gets ``LIVING_HEAT_PUMP_DATASHEET_LIMITS`` (``hvac_mode`` and
+    ``cooling_cop`` untouched). The active parameter set gets the same pump
+    model, so a restart does not restore the meter fit over it. The previous
+    active set goes to the front of the parameter history with
+    ``datasheet: {}``, so one Revert brings the meter-fit pump back. The marker
+    is written on the first run. True when ``options`` changed.
+    """
+
+    done = list(options.get(MIGRATIONS_KEY) or [])
+    if DATASHEET_MIGRATION in done:
+        return False
+    pumps = [p for p in _living_heat_pumps(options) if not p.get("capacity_curve")]
+    done.append(DATASHEET_MIGRATION)
+    options[MIGRATIONS_KEY] = done
+    if not pumps:
+        return True
+
+    raw = options.get(CONF_ESTIMATED_PARAMS)
+    raw = raw if isinstance(raw, Mapping) else {}
+    active = _active_from_snapshot(raw)
+    active_sources = active.get("sources") if isinstance(active.get("sources"), Mapping) else {}
+    previous = {k: v for k, v in active.items() if k != "history"}
+    previous_sources = {
+        k: dict(v) for k, v in dict(active_sources or {}).items() if isinstance(v, Mapping)
+    }
+    new_sources = {k: dict(v) for k, v in previous_sources.items()}
+
+    for pump in pumps:
+        name = str(pump.get("name"))
+        old_entry = dict(previous_sources.get(name) or {})
+        old_model = dict(old_entry.get("heat_pump") or _heat_pump_entry(pump)["heat_pump"])
+        old_model["datasheet"] = {}
+        old_entry.update({"room": LIVING_ROOM, "kind": "HeatPump", "heat_pump": old_model})
+        previous_sources[name] = old_entry
+        pump.pop("command_share_zero", None)
+        pump.pop("command_share_full", None)
+        pump.update(
+            {
+                k: ([list(pt) for pt in v] if k == "capacity_curve" else v)
+                for k, v in LIVING_HEAT_PUMP_DATASHEET_LIMITS.items()
+            }
+        )
+        entry = _heat_pump_entry(pump)
+        entry["heat_pump"]["datasheet"] = _datasheet_mapping(pump)
+        new_entry = dict(new_sources.get(name) or {})
+        new_entry.update(entry)
+        new_sources[name] = new_entry
+
+    if not active:
+        # No stored set: the config alone builds the pump.
+        return True
+    previous["sources"] = previous_sources
+    previous.setdefault("source", active.get("source") or "previous")
+    new_active = {k: v for k, v in active.items() if k != "history"}
+    new_active.update(
+        {"sources": new_sources, "estimated_at": _DATASHEET_TIME, "source": _DATASHEET_SOURCE}
+    )
+    history = list(raw.get("history") or [])
+    history.insert(0, previous)
+    snapshot = dict(raw)
+    snapshot.update(
+        {
+            "active": new_active,
+            "history": history[:_MAX_PARAMETER_HISTORY],
+            "sources": new_sources,
+            "estimated_at": _DATASHEET_TIME,
+            "source": _DATASHEET_SOURCE,
+        }
+    )
+    options[CONF_ESTIMATED_PARAMS] = snapshot
+    _sync_explicit_history(options, active, new_active, previous)
+    return True
