@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.13
+
+- Per-room tuning is now a room picker that shows one room at a time. Each penalty has a House / Room toggle, and "Use house values" resets the room. Fixes room values that could not be switched back on or off reliably on a phone (PR #770).
+
 # 2026.12.12
 
 - Fixes Daily Energy reading 0.0 kWh. Since 2026.11 the nonlinear planner no longer added up the room energy totals, so every energy total stayed frozen and today's energy came out as zero. The totals now grow on every control tick. Today's value counts from this update; whole days are correct from the next midnight (PR #768).
