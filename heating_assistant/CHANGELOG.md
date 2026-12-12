@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.12
+
+- Fixes Daily Energy reading 0.0 kWh. Since 2026.11 the nonlinear planner no longer added up the room energy totals, so every energy total stayed frozen and today's energy came out as zero. The totals now grow on every control tick. Today's value counts from this update; whole days are correct from the next midnight (PR #768).
+
 # 2026.12.11
 
 - The controller's cooling and heating capacity now follow the outdoor-temperature forecast step by step. The cooling slope uses the same envelope as the plant (nothing below −10 °C, 3.5 kW until 21 °C, then the taper), instead of a constant 3.3 kW (PR #766).
