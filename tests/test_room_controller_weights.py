@@ -356,3 +356,137 @@ def test_vector_rate_penalty_gradient_matches_finite_difference() -> None:
         down[index] -= step
         numeric[index] = (ocp.cost(up) - ocp.cost(down)) / (2.0 * step)
     np.testing.assert_allclose(analytic, numeric, rtol=1e-4, atol=1e-4)
+
+
+_ROOM_KEYS = (
+    "input_rate_of_movement_penalty",
+    "soft_constraint_weight",
+    "soft_constraint_linear_weight",
+    "tracking_weight",
+)
+_ALL_HOUSE = {key: None for key in _ROOM_KEYS}
+
+
+def _erik_placeholder_options() -> dict:
+    """Office and Erik's Room as the Office/Erik migration finds them on first start."""
+
+    def room(name: str) -> dict:
+        return {"name": name, "thermal_mass": 2_500_000.0, "r_external": 0.05, "setpoint": 22.0}
+
+    return {
+        "instance_id": "house",
+        "input_rate_of_movement_penalty": 10.0,
+        "soft_constraint_weight": 1000.0,
+        "rooms": [room("Office"), room("Erik's Room")],
+        "heat_sources": [
+            {"name": "Office Heater", "type": "electric_heater", "room": "Office", "max_power": 2000.0},
+            {"name": "Erik Heater", "type": "electric_heater", "room": "Erik's Room", "max_power": 800.0},
+        ],
+    }
+
+
+def _room_weights(runtime: HeatingRuntime, slug: str) -> dict:
+    return runtime.controller_config()["room_controller_weights"][slug]
+
+
+async def test_null_clears_migrated_overrides_through_apply_and_restart(tmp_path) -> None:
+    """Apply with null removes Erik's migrated room values for good.
+
+    Path: update_controller_tuning -> _controller_tuning_payload ->
+    update_config (which re-runs the room migrations) -> saved config ->
+    controller_config snapshot, then a fresh runtime loaded from disk.
+    """
+
+    runtime = HeatingRuntime(tmp_path, options=_erik_placeholder_options())
+    assert _room_weights(runtime, "erik_s_room") == {
+        "input_rate_of_movement_penalty": 200.0,
+        "soft_constraint_weight": 250.0,
+        "soft_constraint_linear_weight": 100.0,
+        "tracking_weight": 0.0,
+    }
+
+    await runtime.apply_service(
+        "heating_assistant",
+        "update_controller_tuning",
+        {
+            "input_rate_of_movement_penalty": 10.0,
+            "room_controller_weights": {"erik_s_room": dict(_ALL_HOUSE), "office": dict(_ALL_HOUSE)},
+        },
+    )
+
+    assert _room_weights(runtime, "erik_s_room") == _ALL_HOUSE
+    stored_erik = next(r for r in load_config(tmp_path)["rooms"] if r["name"] == "Erik's Room")
+    for key in _ROOM_KEYS:
+        assert key not in stored_erik
+
+    # A later, unrelated Apply runs update_config and the migrations again.
+    await runtime.apply_service(
+        "heating_assistant", "update_controller_tuning", {"tracking_weight": 0.5}
+    )
+    assert _room_weights(runtime, "erik_s_room") == _ALL_HOUSE
+
+    assert _room_weights(HeatingRuntime(tmp_path), "erik_s_room") == _ALL_HOUSE
+
+
+async def test_room_value_on_then_off_round_trips(tmp_path) -> None:
+    runtime = HeatingRuntime(tmp_path, options=_erik_placeholder_options())
+    key = "input_rate_of_movement_penalty"
+
+    await runtime.apply_service(
+        "heating_assistant",
+        "update_controller_tuning",
+        {"room_controller_weights": {"office": {key: 42.0}}},
+    )
+    assert _room_weights(runtime, "office")[key] == 42.0
+
+    await runtime.apply_service(
+        "heating_assistant",
+        "update_controller_tuning",
+        {"room_controller_weights": {"office": {key: None}}},
+    )
+    assert _room_weights(runtime, "office")[key] is None
+    assert _room_weights(HeatingRuntime(tmp_path), "office")[key] is None
+
+
+def test_room_tuning_state_model_switches_both_ways() -> None:
+    """Node test of the House/Room state model behind the Tuning page."""
+
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        ["node", str(root / "tests" / "panel_room_tuning_model.harness.mjs")],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
+def test_room_penalty_fields_are_not_on_the_page_wide_input_listener() -> None:
+    """Regression for the one-way toggle.
+
+    The page-wide 'input' listener repainted the room checkbox before the
+    checkbox's own 'change' handler ran (browsers fire input, then change),
+    so a penalty on the house value could never be switched to a room value.
+    """
+
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "heatingassistant" / "app" / "static"
+    page = (static / "js" / "pages" / "tuning-controller.js").read_text(encoding="utf-8")
+    module = (static / "js" / "pages" / "room-tuning.js").read_text(encoding="utf-8")
+    css = (static / "css" / "pages" / "tuning.css").read_text(encoding="utf-8")
+
+    all_inputs = page.split("const allParamInputs = [", 1)[1].split("];", 1)[0]
+    assert "room" not in all_inputs.lower()
+    assert "refreshInheritedRoomWeights" not in page
+    assert "checkbox" not in module
+    assert "type: 'button'" in module
+    assert "aria-pressed" in module
+    assert "A checked box means the room inherits" not in page
+    assert "room-weight-card" not in css
+    assert "min-height: 44px" in css
