@@ -59,6 +59,7 @@ from heatingassistant.engine.solar_model import coerce_solar_gain_smoothing_tau_
 from heatingassistant.engine.living_room_fit import apply_living_room_fit
 from heatingassistant.engine.room_fits import (
     apply_living_datasheet_pump,
+    apply_living_offset_ceiling,
     apply_living_room_one_node_fit,
     apply_no_power_scale,
     apply_office_erik_fits,
@@ -212,6 +213,8 @@ class HeatingRuntime(
         if apply_no_power_scale(self.options):
             save_config(self.data_dir, self.options)
         if apply_living_datasheet_pump(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_living_offset_ceiling(self.options):
             save_config(self.data_dir, self.options)
         self.control_engine = ControlEngine(self.options)
         self.control_engine.restore_solar_lpf_runtime(
@@ -1026,6 +1029,8 @@ class HeatingRuntime(
         if apply_no_power_scale(self.options):
             save_config(self.data_dir, self.options)
         if apply_living_datasheet_pump(self.options):
+            save_config(self.data_dir, self.options)
+        if apply_living_offset_ceiling(self.options):
             save_config(self.data_dir, self.options)
         now_enabled = bool(self.options.get("system_enabled", False))
         if now_enabled and not was_enabled:
@@ -2980,6 +2985,8 @@ class HeatingRuntime(
             room_temp=float(room_temp) if room_temp is not None else None,
             room_setpoint=float(room_setpoint) if room_setpoint is not None else None,
             supported_modes=supported,
+            min_temp=attrs.get("min_temp"),
+            max_temp=attrs.get("max_temp"),
         )
         key = ""
         if source_cfg is not None:

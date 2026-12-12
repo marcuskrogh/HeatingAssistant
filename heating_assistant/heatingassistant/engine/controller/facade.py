@@ -1357,6 +1357,7 @@ class HeatingMPCController:
             t_min=t_min,
             t_max=t_max,
             rho=self._band_weights,
+            rho_lin=self._band_linear_weights,
             s_rom=self._input_rate_weights,
             energy_price_weight=self._energy_price_weight,
             price_slow=price_slow,

@@ -75,6 +75,97 @@ def _heat_draw_factor(src: HeatSource, outdoor_temp: Optional[float]) -> float:
     return value if np.isfinite(value) else 1.0
 
 
+#: Safety factor of the linear (exact) comfort penalty over the highest
+#: marginal energy cost of a correction on the horizon.
+COMFORT_LINEAR_MARGIN: float = 1.5
+#: Violation [K] at which the quadratic comfort term equals the linear one;
+#: above it the quadratic term dominates (large violations).
+COMFORT_QUADRATIC_CROSSOVER_K: float = 0.5
+
+
+def _cop_floor(src: HeatSource, outdoor_temps: Sequence[float]) -> float:
+    """Lowest heat-per-electricity ratio of ``src`` at full command on the horizon.
+
+    Falls back to 1 (resistive heating) when the source cannot report it, which
+    over-states the energy cost and so only makes the comfort penalty larger.
+    """
+
+    cops: list[float] = []
+    for temp in outdoor_temps:
+        try:
+            p_el = float(src.electrical_power(1.0, temp))
+            heat_fn = getattr(src, "heating_capacity", None)
+            heat = float(heat_fn(temp)) if callable(heat_fn) else float(src.thermal_power(1.0, temp))
+        except Exception:  # noqa: BLE001 - a source without a model keeps the floor
+            continue
+        if np.isfinite(p_el) and np.isfinite(heat) and p_el > 0.0 and heat > 0.0:
+            cops.append(heat / p_el)
+    return max(1.0e-3, min(cops)) if cops else 1.0
+
+
+def comfort_energy_per_kelvin(
+    sde: Any, sources: Sequence[HeatSource], outdoor_temps: Sequence[float]
+) -> np.ndarray:
+    """Electrical energy [kWh] to raise each room's air 1 K within one step.
+
+    ``C_room / (3.6e6 * COP_min)`` with the room's air capacitance [J/K] and the
+    lowest COP of the room's sources on the horizon. This is the marginal
+    energy of correcting a band violation by 1 K at one step (heat that also
+    helps later steps is ignored, so it is an upper bound). Rooms without a
+    source get 0.
+    """
+
+    n_rooms = int(sde._n_rooms)
+    caps = np.asarray(sde._C_cap, dtype=float).reshape(-1)[:n_rooms]
+    temps = [float(t) for t in outdoor_temps if t is not None and np.isfinite(float(t))]
+    if temps:
+        temps = sorted({min(temps), max(temps)})
+    else:
+        temps = [0.0]
+    out = np.zeros(n_rooms, dtype=float)
+    room_idx = np.asarray(sde._src_room_idx, dtype=int).reshape(-1)
+    for j, src in enumerate(sources):
+        i = int(room_idx[j])
+        cop = _cop_floor(src, temps)
+        out[i] = max(out[i], float(caps[i]) / 3.6e6 / cop)
+    return out
+
+
+def price_safe_comfort_weights(
+    rho: np.ndarray,
+    rho_lin: np.ndarray,
+    energy_per_kelvin: np.ndarray,
+    energy_price_weight: float,
+    price_max: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Comfort penalties sized so a band violation never pays for itself.
+
+    Per step, a violation of v K costs ``rho_lin * v + rho * v**2``. Removing
+    1 K of it at one step costs at most ``w * price_max * e_K`` of energy
+    (price term ``w * price * P_el * dt_h / 1000``; ``e_K`` from
+    ``comfort_energy_per_kelvin``). The linear term is lifted to
+    ``COMFORT_LINEAR_MARGIN`` times that, so even a small violation costs more
+    than the energy that removes it and the plan does not coast just outside
+    the band to save money. The quadratic term is lifted so it equals the
+    linear term at ``COMFORT_QUADRATIC_CROSSOVER_K`` and dominates above it.
+    Configured values are kept when they are already larger. Inside the band
+    neither term acts, so price alone drives the plan there.
+    """
+
+    rho = np.asarray(rho, dtype=float).copy()
+    rho_lin = np.asarray(rho_lin, dtype=float).copy()
+    if energy_price_weight > 0.0 and np.isfinite(price_max) and price_max > 0.0:
+        floor_lin = (
+            COMFORT_LINEAR_MARGIN
+            * float(energy_price_weight)
+            * float(price_max)
+            * np.asarray(energy_per_kelvin, dtype=float)
+        )
+        rho_lin = np.maximum(rho_lin, floor_lin)
+    rho = np.maximum(rho, rho_lin / COMFORT_QUADRATIC_CROSSOVER_K)
+    return rho, rho_lin
+
+
 def electrical_w(
     sources: Sequence[HeatSource], u: np.ndarray, outdoor_temp: Optional[float] = None
 ) -> float:
@@ -236,6 +327,8 @@ class MeanOcp:
         u_min: Optional[np.ndarray] = None,
         u_max: Optional[np.ndarray] = None,
         n_int_steps: Optional[int] = None,
+        rho_lin: Any = 0.0,
+        price_safe_comfort: bool = True,
     ) -> None:
         self.sde = sde
         self.sources = list(sources)
@@ -249,6 +342,10 @@ class MeanOcp:
         self.u_prev = np.asarray(u_prev, dtype=float).reshape(self.nu).copy()
         self.p = np.array([], dtype=float)
         self.rho = _as_weight_vector(rho, self.n_rooms, "comfort-band violation penalty")
+        self.rho_lin = _as_weight_vector(
+            rho_lin, self.n_rooms, "comfort-band violation linear penalty"
+        )
+        self.price_safe_comfort = bool(price_safe_comfort)
         self.s_rom = _as_weight_vector(
             s_rom, self.nu, "input rate of movement penalty"
         )
@@ -301,6 +398,25 @@ class MeanOcp:
                 fill = float(ps[-1]) if ps.size else 0.0
                 ps = np.concatenate([ps, np.full(self.n - ps.size, fill)])
             self._price_slow = ps[: self.n]
+
+        # Both comfort penalties act on band violations: linear (exact
+        # penalty, beats the energy price for small violations) and quadratic
+        # (large violations).  Sized from this horizon's highest price.
+        self.rho_configured = self.rho.copy()
+        self.rho_lin_configured = self.rho_lin.copy()
+        self.energy_per_kelvin = np.zeros(self.n_rooms, dtype=float)
+        if self.price_safe_comfort:
+            self.energy_per_kelvin = comfort_energy_per_kelvin(
+                sde, self.sources, list(self._t_out_slow)
+            )
+            price_max = float(np.max(self._price_slow)) if self._price_slow.size else 0.0
+            self.rho, self.rho_lin = price_safe_comfort_weights(
+                self.rho,
+                self.rho_lin,
+                self.energy_per_kelvin,
+                self.energy_price_weight,
+                price_max,
+            )
 
         u_lo_src, u_hi_src = sde.u_bounds
         if u_min is None:
@@ -394,6 +510,7 @@ class MeanOcp:
                 hi = self.t_max[k]
                 viol = np.maximum(0.0, lo - ta) + np.maximum(0.0, ta - hi)
                 cost += float(np.dot(self.rho * viol, viol))
+                cost += float(np.dot(self.rho_lin, viol))
                 if with_jac:
                     self._refresh_M(x, u_n, d_k)
                     b_u = self.sde.dfdu(x, u_n, d_k, self.p, 0.0)
@@ -405,10 +522,10 @@ class MeanOcp:
                     for i in range(self.n_rooms):
                         if ta[i] < lo[i]:
                             viol_i = lo[i] - ta[i]
-                            g += self.rho[i] * 2.0 * viol_i * (-1.0) * sta[i]
+                            g -= (self.rho[i] * 2.0 * viol_i + self.rho_lin[i]) * sta[i]
                         elif ta[i] > hi[i]:
                             viol_i = ta[i] - hi[i]
-                            g += self.rho[i] * 2.0 * viol_i * (1.0) * sta[i]
+                            g += (self.rho[i] * 2.0 * viol_i + self.rho_lin[i]) * sta[i]
             du = u_n - u_prev
             cost += float(np.dot(self.s_rom * du, du))
             if self.energy_price_weight > 0.0:

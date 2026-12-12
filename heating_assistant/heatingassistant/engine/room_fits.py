@@ -64,6 +64,7 @@ from .const import (
     CONF_SOFT_CONSTRAINT_LINEAR_WEIGHT,
     CONF_SOFT_CONSTRAINT_WEIGHT,
     CONF_TRACKING_WEIGHT,
+    DEFAULT_MAX_TEMP_OFFSET,
     SOURCE_TYPE_ELECTRIC,
     SOURCE_TYPE_HEAT_PUMP,
 )
@@ -998,3 +999,138 @@ def apply_living_datasheet_pump(options: MutableMapping[str, Any]) -> bool:
     options[CONF_ESTIMATED_PARAMS] = snapshot
     _sync_explicit_history(options, active, new_active, previous)
     return True
+
+
+
+#: 12 Dec 2026: the Living Room heat pump's full command now asks for the
+#: configured maximum setpoint offset (``max_temp_offset``, 5 K) instead of the
+#: hidden 3 K default, and the planner's heat at full command is made honest
+#: without a refit. The measured actuation (step test 6-7 Dec 2026 plus the
+#: 8 Nov-4 Dec meter) is linear in the offset: 0.129 of the maximum electrical
+#: power at 0 K and 0.233 at +3 K, so 0.0347 per K. The migration stores that
+#: map extended linearly to the configured ceiling (0.302 at +5 K). This is an
+#: extrapolation of measured data, not a new fit: above +3 K the unit has not
+#: been measured. Room parameters are unchanged. One Revert restores the
+#: datasheet set without command shares.
+OFFSET_CEILING_MIGRATION = "living_offset_ceiling_2026-12-12"
+_OFFSET_CEILING_TIME = "2026-12-12T00:00:00+00:00"
+_OFFSET_CEILING_SOURCE = "offset-ceiling-2026-12-12"
+#: Measured share of maximum electrical power at a 0 K offset.
+MEASURED_SHARE_ZERO: float = 0.129
+#: Measured share at the step test's +3 K offset.
+MEASURED_SHARE_AT_3K: float = 0.233
+#: Offset of that second measured point [K].
+MEASURED_OFFSET_K: float = 3.0
+
+
+def measured_share_at_offset(offset_k: float) -> float:
+    """Linear measured share of maximum electrical power at ``offset_k`` (capped at 1)."""
+
+    slope = (MEASURED_SHARE_AT_3K - MEASURED_SHARE_ZERO) / MEASURED_OFFSET_K
+    return float(min(1.0, MEASURED_SHARE_ZERO + slope * max(0.0, float(offset_k))))
+
+
+def _offset_ceiling(pump: Mapping[str, Any]) -> float:
+    """The offset the pump commands at full output: ``delta_sat`` if set, else ``max_temp_offset``."""
+
+    for key in ("delta_sat", "max_temp_offset"):
+        value = pump.get(key)
+        try:
+            out = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(out) and out > 0.0:
+            return out
+    return float(DEFAULT_MAX_TEMP_OFFSET)
+
+
+def apply_living_offset_ceiling(options: MutableMapping[str, Any]) -> bool:
+    """Give the Living Room datasheet heat pump its measured offset map, once.
+
+    Runs for each Living Room heat pump on the datasheet model
+    (``capacity_curve`` set) that has no measured command shares. The pump gets
+    ``command_share_zero`` 0.129 and ``command_share_full`` = the measured share
+    at its offset ceiling. With the shares the command is a linear share of the
+    offset range (full command = full ceiling) and the heat at full command is
+    what that offset draws, not the datasheet maximum. The active parameter set
+    gets the same, and the previous set goes to the front of the history so
+    one Revert undoes it. True when ``options`` changed.
+    """
+
+    done = list(options.get(MIGRATIONS_KEY) or [])
+    if OFFSET_CEILING_MIGRATION in done:
+        return False
+    pumps = [
+        p
+        for p in _living_heat_pumps(options)
+        if p.get("capacity_curve") and p.get("command_share_full") is None
+    ]
+    done.append(OFFSET_CEILING_MIGRATION)
+    options[MIGRATIONS_KEY] = done
+    if not pumps:
+        return True
+
+    raw = options.get(CONF_ESTIMATED_PARAMS)
+    raw = raw if isinstance(raw, Mapping) else {}
+    active = _active_from_snapshot(raw)
+    active_sources = active.get("sources") if isinstance(active.get("sources"), Mapping) else {}
+    previous = {k: v for k, v in active.items() if k != "history"}
+    previous_sources = {
+        k: dict(v) for k, v in dict(active_sources or {}).items() if isinstance(v, Mapping)
+    }
+    new_sources = {k: json_clone(v) for k, v in previous_sources.items()}
+
+    for pump in pumps:
+        name = str(pump.get("name"))
+        share_full = measured_share_at_offset(_offset_ceiling(pump))
+        pump["command_share_zero"] = MEASURED_SHARE_ZERO
+        pump["command_share_full"] = share_full
+        entry = new_sources.get(name)
+        if isinstance(entry, dict) and isinstance(entry.get("heat_pump"), dict):
+            model = entry["heat_pump"]
+            datasheet = dict(model.get("datasheet") or _datasheet_mapping(pump))
+            datasheet["command_share_zero"] = MEASURED_SHARE_ZERO
+            datasheet["command_share_full"] = share_full
+            model["datasheet"] = datasheet
+        else:
+            fresh = _heat_pump_entry(pump)
+            fresh["heat_pump"]["datasheet"] = _datasheet_mapping(pump)
+            new_sources[name] = {**dict(entry or {}), **fresh}
+
+    if not active:
+        return True
+    previous["sources"] = previous_sources
+    previous.setdefault("source", active.get("source") or "previous")
+    new_active = {k: v for k, v in active.items() if k != "history"}
+    new_active.update(
+        {
+            "sources": new_sources,
+            "estimated_at": _OFFSET_CEILING_TIME,
+            "source": _OFFSET_CEILING_SOURCE,
+        }
+    )
+    history = list(raw.get("history") or [])
+    history.insert(0, previous)
+    snapshot = dict(raw)
+    snapshot.update(
+        {
+            "active": new_active,
+            "history": history[:_MAX_PARAMETER_HISTORY],
+            "sources": new_sources,
+            "estimated_at": _OFFSET_CEILING_TIME,
+            "source": _OFFSET_CEILING_SOURCE,
+        }
+    )
+    options[CONF_ESTIMATED_PARAMS] = snapshot
+    _sync_explicit_history(options, active, new_active, previous)
+    return True
+
+
+def json_clone(value: Any) -> Any:
+    """Deep copy of a JSON-like value (dicts and lists)."""
+
+    if isinstance(value, Mapping):
+        return {k: json_clone(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [json_clone(v) for v in value]
+    return value

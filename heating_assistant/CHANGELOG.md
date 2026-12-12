@@ -4,6 +4,12 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.14
+
+- Living Room heat pump: full heating now asks for the configured maximum setpoint offset (5 K above the unit's own reading) instead of a hidden 3 K. The offset rises in a straight line with the command, so 100 % asks for more than 75 %. The setpoint is kept inside the range the climate entity reports itself (its own min_temp and max_temp); there is no built-in temperature limit.
+- The planner no longer counts on the datasheet maximum (about 5.2 kW) at full command. It uses the measured offset map from the 6–7 Dec step test (0.129 of the maximum electrical power at 0 K, 0.233 at +3 K), extended in a straight line to the 5 K ceiling (0.302). That is about 0.86 kW electrical and 3.7 kW heat at 0 °C. This is an extrapolation, not a new fit, and runs once on App start (marker living_offset_ceiling_2026-12-12; one Revert undoes it).
+- Comfort band: the nonlinear planner now applies both comfort penalties to band violations, linear and quadratic. Before, it ignored the linear one. Each solve sizes the linear penalty at 1.5 times the most the electricity can cost to correct 1 K at one step at the horizon's highest price, so the planner no longer stays slightly outside the band to save money. The quadratic penalty is sized to match the linear one at 0.5 K and takes over for larger violations. Inside the band only the price acts. A configured value that is already larger is kept.
+
 # 2026.12.13
 
 - Per-room tuning is now a room picker that shows one room at a time. Each penalty has a House / Room toggle, and "Use house values" resets the room. Fixes room values that could not be switched back on or off reliably on a phone (PR #770).

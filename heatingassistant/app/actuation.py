@@ -8,6 +8,7 @@ setpoint map (ported from the pre-SWD-262 coordinator actuation path).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -49,17 +50,47 @@ def climate_hp_command(
     internal_temp: float,
     outdoor_temp: float = 0.0,
     supported_modes: Sequence[str] | None = None,
+    min_temp: float | None = None,
+    max_temp: float | None = None,
 ) -> dict[str, Any]:
     """Return ``{hvac_mode, temperature}`` for an enabled heat-pump climate.
 
     A command of zero writes ``hvac_mode: off``. There is no power dead band.
+    The target is limited to the climate entity's own reported ``min_temp`` /
+    ``max_temp`` when it reports them (no built-in device constant), so a large
+    offset is never rejected by Home Assistant as out of range.
     """
 
     if abs(float(fraction)) < 1e-9:
         return {"hvac_mode": "off"}
     hvac_mode = resolve_hp_hvac_mode(source.hvac_mode, supported_modes)
-    target = source.target_temperature(fraction, internal_temp, outdoor_temp)
-    return {"hvac_mode": hvac_mode, "temperature": float(target)}
+    target = float(source.target_temperature(fraction, internal_temp, outdoor_temp))
+    return {
+        "hvac_mode": hvac_mode,
+        "temperature": clamp_to_entity_limits(target, min_temp, max_temp),
+    }
+
+
+def _finite_limit(value: Any) -> float | None:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def clamp_to_entity_limits(target: float, min_temp: Any = None, max_temp: Any = None) -> float:
+    """Limit ``target`` to the entity's reported range; unknown limits are ignored."""
+
+    lo = _finite_limit(min_temp)
+    hi = _finite_limit(max_temp)
+    if lo is not None and hi is not None and lo > hi:
+        return float(target)
+    if hi is not None and target > hi:
+        target = hi
+    if lo is not None and target < lo:
+        target = lo
+    return float(target)
 
 
 def hold_hvac_mode(
@@ -133,6 +164,8 @@ def climate_write_payload(
     room_temp: float | None,
     room_setpoint: float | None,
     supported_modes: Sequence[str] | None = None,
+    min_temp: float | None = None,
+    max_temp: float | None = None,
 ) -> dict[str, Any]:
     """Build the climate MQTT ``value`` object for the thin bridge."""
 
@@ -150,6 +183,8 @@ def climate_write_payload(
             float(base),
             outdoor_temp,
             supported_modes,
+            min_temp=min_temp,
+            max_temp=max_temp,
         )
 
     rt = float(room_temp) if room_temp is not None else float(base)
