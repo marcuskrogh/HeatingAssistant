@@ -910,6 +910,12 @@ class HeatingRuntime(
         ):
             dt = self._advance_estimate_clock(stamp)
             return await self.run_control_cycle(estimate_dt=dt, now=stamp)
+        # The planner path never reaches run_control_cycle, which used to be the
+        # only place energy was integrated. The command held since the previous
+        # tick has run for the whole interval, so integrate it before this tick's
+        # solve can replace it. Without this the energy totals freeze and the
+        # Daily Energy KPI reads 0.0 kWh.
+        self._accumulate_energy(stamp)
         self._seed_uncommanded_from_actuators()
         self._stage_planner_inputs()
         self._update_estimate(stamp, use_staged_inputs=True)
