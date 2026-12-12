@@ -16,6 +16,7 @@ import {
 } from '../ha-services.js?v=124';
 import { peSessionOf, mountPeRunningBanner } from '../identification/pe-session.js?v=172';
 import { previewTimeoutSeconds, runPreviewJob } from '../preview-job.js?v=174';
+import { mountRoomTuning, storedRoomWeight } from './room-tuning.js?v=180';
 
 const CONFIG_ENTITY = 'sensor.heating_assistant_controller_config';
 
@@ -48,13 +49,6 @@ const SHARED_LIVE_PARAM_DEFS = [
 const LINEAR_LIVE_PARAM_DEFS = [
   { key: 'energy_weight', label: 'Heater-effort penalty', unit: '', hint: 'Penalty on heater command size itself, separate from electricity price. One house-wide value, used by the linear planner.', step: 0.01, parse: parseFloat },
   { key: 'terminal_weight', label: 'End-of-horizon weight', unit: '', hint: 'How strongly the last predicted step should still be near the setpoint (must be at least 1).', step: 1, parse: parseFloat },
-];
-
-const ROOM_WEIGHT_DEFS = [
-  { key: 'input_rate_of_movement_penalty', label: 'Input rate of movement penalty', step: 0.05, parse: parseFloat },
-  { key: 'soft_constraint_weight', label: 'Comfort-band violation penalty', step: 1, parse: parseFloat },
-  { key: 'soft_constraint_linear_weight', label: 'Comfort-band violation linear penalty', step: 1, parse: parseFloat },
-  { key: 'tracking_weight', label: 'Setpoint deviation penalty', step: 0.1, parse: parseFloat },
 ];
 
 const SHARED_RESTART_PARAM_DEFS = [
@@ -292,22 +286,11 @@ function renderTuningIndex(container, rooms, connection, hass) {
   container.appendChild(formSection);
 
   const roomWeightSection = document.createElement('div');
-  roomWeightSection.className = 'card tuning-section';
+  roomWeightSection.className = 'card tuning-section room-tuning';
   const roomWeightTitle = document.createElement('div');
   roomWeightTitle.className = 'tuning-section__title';
   roomWeightTitle.textContent = 'Per-room penalties';
   roomWeightSection.appendChild(roomWeightTitle);
-  const roomWeightDesc = document.createElement('p');
-  roomWeightDesc.className = 'tuning-section__desc';
-  roomWeightDesc.textContent = 'Each room can use the house penalty or its own. A checked box means the room inherits the house value shown above.';
-  roomWeightSection.appendChild(roomWeightDesc);
-  const roomWeightEditors = {};
-
-  function formatWeight(value) {
-    const number = Number(value);
-    if (!Number.isFinite(number)) return '';
-    return String(Math.round(number * 1e6) / 1e6);
-  }
 
   function houseDraft(key) {
     const raw = inputs[key]?.value;
@@ -317,104 +300,17 @@ function renderTuningIndex(container, rooms, connection, hass) {
     return DEFAULTS[key];
   }
 
-  function storedRoomWeight(config, slug, key) {
-    const entry = config?.room_controller_weights?.[slug];
-    if (!entry || entry[key] === undefined || entry[key] === null || entry[key] === '') {
-      return null;
-    }
-    const number = Number(entry[key]);
-    return Number.isFinite(number) ? number : null;
-  }
-
-  if (!rooms.length) {
-    const empty = document.createElement('p');
-    empty.className = 'tuning-section__desc';
-    empty.textContent = 'No rooms are configured yet.';
-    roomWeightSection.appendChild(empty);
-  }
-
-  for (const room of rooms) {
-    const card = document.createElement('div');
-    card.className = 'room-weight-card';
-    const heading = document.createElement('div');
-    heading.className = 'room-weight-card__name';
-    heading.textContent = room.name;
-    card.appendChild(heading);
-    roomWeightEditors[room.slug] = {};
-    for (const def of ROOM_WEIGHT_DEFS) {
-      const group = document.createElement('div');
-      group.className = 'form-group room-weight-card__field';
-      const label = document.createElement('label');
-      label.className = 'form-label';
-      label.htmlFor = `room-${room.slug}-${def.key}`;
-      label.textContent = def.label;
-      const input = document.createElement('input');
-      input.className = 'form-input';
-      input.type = 'number';
-      input.min = '0';
-      input.step = String(def.step);
-      input.id = `room-${room.slug}-${def.key}`;
-      const inheritLabel = document.createElement('label');
-      inheritLabel.className = 'room-weight-card__inherit';
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = true;
-      const note = document.createElement('span');
-      note.className = 'room-weight-card__note';
-      inheritLabel.appendChild(checkbox);
-      inheritLabel.appendChild(note);
-      group.appendChild(label);
-      group.appendChild(input);
-      group.appendChild(inheritLabel);
-      card.appendChild(group);
-      roomWeightEditors[room.slug][def.key] = { input, checkbox, note, inherit: true, parse: def.parse };
-    }
-    roomWeightSection.appendChild(card);
-  }
+  // House/Room choices live in the room-tuning model, not in DOM state, so
+  // repainting after a house edit or a poll cannot flip a room back.
+  const roomTuning = mountRoomTuning(roomWeightSection, {
+    rooms,
+    houseValue: houseDraft,
+    onChange: () => {
+      userEditing = true;
+      updatePendingIndicators();
+    },
+  });
   container.appendChild(roomWeightSection);
-
-  function paintRoomWeight(slug, key, inherit, roomValue) {
-    const editor = roomWeightEditors[slug]?.[key];
-    if (!editor) return;
-    const house = houseDraft(key);
-    editor.inherit = inherit;
-    editor.checkbox.checked = inherit;
-    editor.input.disabled = inherit;
-    editor.input.value = formatWeight(inherit ? house : (roomValue ?? house));
-    editor.note.textContent = inherit
-      ? `Inherits the house value (${formatWeight(house)}).`
-      : `Room value. The house value is ${formatWeight(house)}.`;
-  }
-
-  function refreshInheritedRoomWeights() {
-    for (const room of rooms) {
-      for (const def of ROOM_WEIGHT_DEFS) {
-        const editor = roomWeightEditors[room.slug]?.[def.key];
-        if (editor?.inherit) paintRoomWeight(room.slug, def.key, true);
-      }
-    }
-  }
-
-  for (const room of rooms) {
-    for (const def of ROOM_WEIGHT_DEFS) {
-      const editor = roomWeightEditors[room.slug][def.key];
-      editor.checkbox.addEventListener('change', () => {
-        const inherit = editor.checkbox.checked;
-        const roomValue = inherit ? null : editor.parse(editor.input.value);
-        paintRoomWeight(room.slug, def.key, inherit, roomValue);
-        userEditing = true;
-        updatePendingIndicators();
-      });
-      editor.input.addEventListener('input', () => {
-        if (editor.inherit) return;
-        editor.note.textContent = `Room value. The house value is ${formatWeight(houseDraft(def.key))}.`;
-        userEditing = true;
-        updatePendingIndicators();
-      });
-    }
-  }
-
-  refreshInheritedRoomWeights();
 
   function syncModeParamVisibility() {
     linearLiveSubsection.hidden = selectedMode !== MPC_MODE_LINEAR;
@@ -527,20 +423,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
   };
 
   function collectRoomWeights() {
-    const out = {};
-    for (const room of rooms) {
-      const entry = {};
-      for (const def of ROOM_WEIGHT_DEFS) {
-        const editor = roomWeightEditors[room.slug]?.[def.key];
-        if (!editor || editor.inherit) {
-          entry[def.key] = null;
-        } else {
-          entry[def.key] = def.parse(editor.input.value);
-        }
-      }
-      out[room.slug] = entry;
-    }
-    return out;
+    return roomTuning.collect();
   }
 
   function collectConfiguredConfig() {
@@ -561,10 +444,10 @@ function renderTuningIndex(container, rooms, connection, hass) {
   }
 
   function roomWeightsDiffer(configured, applied) {
-    for (const room of rooms) {
-      for (const def of ROOM_WEIGHT_DEFS) {
-        const next = configured[room.slug]?.[def.key] ?? null;
-        const prev = storedRoomWeight(applied, room.slug, def.key);
+    for (const [slug, entry] of Object.entries(configured || {})) {
+      for (const [key, value] of Object.entries(entry)) {
+        const next = value ?? null;
+        const prev = storedRoomWeight(applied, slug, key);
         if (next === null && prev === null) continue;
         if (next === null || prev === null || !valuesEqual(next, prev)) return true;
       }
@@ -656,22 +539,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
         pending && Number.isFinite(hours) && !valuesEqual(hours, appliedLookAheadHours(appliedConfig)),
       );
     }
-    if (appliedConfig) {
-      const configured = collectConfiguredConfig();
-      for (const room of rooms) {
-        for (const def of ROOM_WEIGHT_DEFS) {
-          const editor = roomWeightEditors[room.slug]?.[def.key];
-          if (!editor) continue;
-          const next = configured.room_controller_weights?.[room.slug]?.[def.key] ?? null;
-          const prev = storedRoomWeight(appliedConfig, room.slug, def.key);
-          const changed = pending && (
-            (next === null) !== (prev === null)
-            || (next !== null && prev !== null && !valuesEqual(next, prev))
-          );
-          editor.input.classList.toggle('form-input--modified', changed);
-        }
-      }
-    }
+    roomTuning.setIndicators(appliedConfig, pending);
   }
 
   function fillLookAhead() {
@@ -728,12 +596,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
     }
     fillLookAhead();
     syncTimingAliases();
-    for (const room of rooms) {
-      for (const def of ROOM_WEIGHT_DEFS) {
-        const stored = storedRoomWeight(config, room.slug, def.key);
-        paintRoomWeight(room.slug, def.key, stored === null, stored);
-      }
-    }
+    roomTuning.load(config);
     updatePendingIndicators();
   }
 
@@ -743,9 +606,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
     syncModeParamVisibility();
     for (const def of PARAM_DEFS) inputs[def.key].value = DEFAULTS[def.key];
     for (const def of WINDOW_DEFS) windowInputs[def.key].value = WINDOW_DEFAULTS[def.key];
-    for (const room of rooms) {
-      for (const def of ROOM_WEIGHT_DEFS) paintRoomWeight(room.slug, def.key, true);
-    }
+    roomTuning.clear();
     fillLookAhead();
     syncTimingAliases();
     updatePendingIndicators();
@@ -788,18 +649,13 @@ function renderTuningIndex(container, rooms, connection, hass) {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let destroyed = false;
 
-  const roomWeightInputs = rooms.flatMap((room) => (
-    ROOM_WEIGHT_DEFS.flatMap((def) => {
-      const editor = roomWeightEditors[room.slug]?.[def.key];
-      return editor ? [editor.input, editor.checkbox] : [];
-    })
-  ));
-
+  // House-level inputs only. Room penalty fields have their own handlers in
+  // room-tuning.js; routing them through this listener let a repaint undo a
+  // House/Room toggle before its own handler ran.
   const allParamInputs = [
     ...Object.values(inputs),
     ...Object.values(windowInputs),
     lookAheadInput,
-    ...roomWeightInputs,
   ];
 
   let userEditing = false;
@@ -808,7 +664,6 @@ function renderTuningIndex(container, rooms, connection, hass) {
     inp.addEventListener('input', () => {
       userEditing = true;
       syncTimingAliases();
-      refreshInheritedRoomWeights();
       updatePendingIndicators();
     });
   });
@@ -1011,7 +866,7 @@ function renderTuningIndex(container, rooms, connection, hass) {
       if (userEditing) return;
       const rootNode = container.getRootNode();
       const focused = (rootNode instanceof ShadowRoot ? rootNode : document).activeElement;
-      if (allParamInputs.some((inp) => inp === focused)) return;
+      if ([...allParamInputs, ...roomTuning.inputs()].some((inp) => inp === focused)) return;
       const entityCfg = fromEntityState();
       if (entityCfg) {
         appliedConfig = { ...entityCfg };

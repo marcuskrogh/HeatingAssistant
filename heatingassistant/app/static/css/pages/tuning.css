@@ -355,32 +355,253 @@
   background: rgba(79, 195, 247, 0.1);
 }
 
-.room-weight-card {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
+.room-tuning .tuning-section__title {
+  margin-bottom: 12px;
 }
 
-.room-weight-card__name {
-  margin-bottom: 12px;
+/* Room picker: one row of pills; scrolls sideways on a phone. */
+.room-tuning__rooms {
+  display: flex;
+  gap: 8px;
+  margin: 0 -20px 16px;
+  padding: 2px 20px 4px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.room-tuning__rooms::-webkit-scrollbar {
+  display: none;
+}
+
+.room-tuning__room {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font: inherit;
   font-size: var(--type-ui);
   font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: start;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+
+.room-tuning__room:hover {
+  border-color: var(--text-dim);
   color: var(--text-primary);
 }
 
-.room-weight-card__field {
-  margin-bottom: 12px;
+.room-tuning__room:focus {
+  outline: none;
 }
 
-.room-weight-card__inherit {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-  color: var(--text-dim);
+.room-tuning__room:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.room-tuning__room--active,
+.room-tuning__room--active:hover {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--text-primary);
+}
+
+.room-tuning__room-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-primary);
+  font-family: var(--font-mono);
   font-size: var(--type-kicker);
+  font-weight: 700;
+  line-height: 1;
 }
 
-.room-weight-card__note {
+.room-tuning__room-badge[hidden] {
+  display: none;
+}
+
+/* Unsaved change in this room: small warning dot on the pill. */
+.room-tuning__room--modified::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.room-tuning__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.room-tuning__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.room-tuning__field {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  transition: border-color var(--transition);
+}
+
+.room-tuning__field--override {
+  border-color: rgba(0, 212, 170, 0.45);
+}
+
+.room-tuning__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.room-tuning__label.form-label {
+  margin: 0;
   line-height: 1.4;
+}
+
+.room-tuning__house {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-kicker);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.room-tuning__controls {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+/* House / Room segmented control. Real buttons, 44 px tall for touch. */
+.room-tuning__source {
+  flex-shrink: 0;
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+
+.room-tuning__source-btn {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background var(--transition), color var(--transition);
+}
+
+.room-tuning__source-btn:hover {
+  color: var(--text-primary);
+}
+
+.room-tuning__source-btn:focus {
+  outline: none;
+}
+
+.room-tuning__source-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.room-tuning__source-btn[data-source='house'][aria-pressed='true'] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.room-tuning__source-btn[data-source='room'][aria-pressed='true'] {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.room-tuning__value.form-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  box-sizing: border-box;
+  font-size: var(--type-subtitle);
+  text-align: right;
+}
+
+.room-tuning__value.form-input--readonly,
+.room-tuning__value.form-input--readonly:hover,
+.room-tuning__value.form-input--readonly:focus {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.room-tuning__value.form-input--modified {
+  border-color: var(--warning);
+}
+
+.room-tuning__footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.room-tuning__reset {
+  min-height: 44px;
+}
+
+.room-tuning__reset[hidden] {
+  display: none;
+}
+
+/* A tap must not leave the card in its hover state on touch screens. */
+@media (hover: none) {
+  .room-tuning.card:hover {
+    border-color: var(--border);
+  }
+}
+
+@media (max-width: 720px) {
+  .room-tuning__grid {
+    grid-template-columns: 1fr;
+  }
 }
