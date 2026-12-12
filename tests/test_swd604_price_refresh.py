@@ -453,7 +453,14 @@ def _freeze(runtime: HeatingRuntime, moment: datetime) -> None:
 def test_valid_day_latches_and_a_tariff_less_update_is_ignored(tmp_path: Path, caplog) -> None:
     previous_tz = _use_copenhagen()
     previous_datetime = runtime_mod.datetime
-    runtime = _runtime(tmp_path, horizon_h=2)
+    # This test was written for the datasheet pump without the measured
+    # offset map; skip the 12 Dec 2026 migration so the first plan stays idle
+    # and the second tick re-solves on the new price.
+    runtime = _runtime(
+        tmp_path,
+        horizon_h=2,
+        room_fit_migrations=["living_offset_ceiling_2026-12-12"],
+    )
     seen: list[dict] = []
     real = _watch(seen)
     today = _quarters(datetime(2026, 11, 15, 0, 0, tzinfo=_ZONE))

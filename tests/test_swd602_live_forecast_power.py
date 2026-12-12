@@ -346,14 +346,19 @@ def test_live_shapes_survive_a_room_temperature_update(tmp_path: Path) -> None:
         assert not all(abs(float(value) - _SENSOR_PRICE) < 0.01 for value in api_price)
 
         source = runtime.control_engine.heat_sources[0]
-        display = source.display_smooth_thermal_power(1.0, _SENSOR_OUTDOOR)
+        # Full-command heat at each outdoor temperature the plan can see: the
+        # measured offset map makes it follow outdoor temperature closely.
+        displays = [
+            source.display_smooth_thermal_power(1.0, float(t))
+            for t in [_SENSOR_OUTDOOR, *full["outdoor_forecast"]]
+        ]
         powers = [
             entry.get("heating_power")
             for entry in payload["rooms"]["living_room"]["forecast"]
             if entry.get("heating_power") is not None
         ]
         assert powers
-        assert max(powers) == pytest.approx(display, rel=0.08)  # one scale
+        assert min(displays) * 0.92 <= max(powers) <= max(displays) * 1.08  # one scale
         rows = _tick_rows(runtime)
         assert len(rows) == 1
         _assert_scaled_tick(runtime, rows[0], full_command=True)

@@ -831,8 +831,14 @@ def _build_heat_sources(sources_cfg: list[Mapping[str, Any]]) -> list[HeatSource
                             source_cfg.get("max_temp_offset"),
                             const.DEFAULT_MAX_TEMP_OFFSET,
                         ),
+                        # The offset ceiling is the configured maximum offset
+                        # unless ``delta_sat`` is set explicitly (no hidden 3 K).
                         delta_sat=_as_float(
-                            source_cfg.get("delta_sat"), const.DEFAULT_DELTA_SAT
+                            source_cfg.get("delta_sat"),
+                            _as_float(
+                                source_cfg.get("max_temp_offset"),
+                                const.DEFAULT_MAX_TEMP_OFFSET,
+                            ),
                         ),
                         hvac_mode=str(
                             source_cfg.get("hvac_mode") or const.DEFAULT_SOURCE_HVAC_MODE
