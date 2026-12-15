@@ -121,12 +121,15 @@ def test_worker_finish_does_not_reset_two_hour_remaining(tmp_path: Path) -> None
     runtime.control_engine.solve_nmpc_blocking = _fake_solve  # type: ignore[method-assign]
     runtime.control_engine.mark_nmpc_busy = lambda: None  # type: ignore[method-assign]
     runtime._schedule_nmpc_worker()
-    assert started.wait(timeout=2.0)
+    assert started.wait(timeout=15.0)
     thread = runtime._nmpc_thread
     assert thread is not None
-    thread.join(timeout=2.0)
+    thread.join(timeout=15.0)
+    assert thread.is_alive() is False
     assert runtime._last_nmpc_ts == pytest.approx(epoch)
     elapsed = time.time() - epoch
     remaining = 1800.0 - (elapsed % 1800.0)
     assert remaining < 1800.0
-    assert remaining > 1800.0 - 2.0
+    # The worker must not restart the period. A loaded runner can spend
+    # more than two seconds between the anchor and this check.
+    assert remaining > 1800.0 - 15.0

@@ -81,11 +81,9 @@ def test_panel_entry_cache_bust() -> None:
 def test_nmpc_worker_publishes_last_nmpc_duration(tmp_path: Path) -> None:
     runtime = _runtime(tmp_path)
     started = threading.Event()
-    release = threading.Event()
 
     def _fake_solve():
         started.set()
-        release.wait(timeout=2.0)
         time.sleep(0.05)
         return {
             "accepted": False,
@@ -95,22 +93,24 @@ def test_nmpc_worker_publishes_last_nmpc_duration(tmp_path: Path) -> None:
         }
 
     def _slow_apply(*_args, **_kwargs):
-        time.sleep(0.2)
+        time.sleep(0.5)
         return False
 
     runtime.control_engine.solve_nmpc_blocking = _fake_solve  # type: ignore[method-assign]
     runtime.control_engine.mark_nmpc_busy = lambda: None  # type: ignore[method-assign]
     runtime.control_engine.apply_nmpc_result = _slow_apply  # type: ignore[method-assign]
     runtime._schedule_nmpc_worker()
-    assert started.wait(timeout=2.0)
-    release.set()
+    assert started.wait(timeout=5.0)
     thread = runtime._nmpc_thread
     assert thread is not None
-    thread.join(timeout=2.0)
+    thread.join(timeout=5.0)
+    assert thread.is_alive() is False
     duration = runtime._last_nmpc_duration_s
     assert duration is not None
     assert duration >= 0.04
-    assert duration < 0.2
+    # Apply sleeps 0.5s and must stay outside the published solve time.
+    # The old 0.2s cap included a wait on this test thread and failed under load.
+    assert duration < 0.4
     attrs = runtime.hass_states()["sensor.heating_assistant_mpc_performance"]["attributes"]
     assert attrs["last_nmpc_duration_s"] == duration
     native = runtime.hass_states()["sensor.heating_assistant_mpc_performance"]["state"]
