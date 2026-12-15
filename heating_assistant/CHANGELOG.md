@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.16
+
+- Comfort schedule changes apply at the predicted sample time, not one sample later. Preheat and precool start in time for the new band instead of waiting until after the first violation.
+
 # 2026.12.15
 
 - Between planner samples, a climate unit keeps the offset from the last sample. When its own temperature reading changes, the target is rewritten as that reading plus the offset, on the 0.5 °C step, at most once a minute per zone, and never past the offset the planner commanded. This is the default (`climate_offset_hold`). Turning it off leaves the sample as the only write. A step test and a watch-only room are left alone (PR #715).
