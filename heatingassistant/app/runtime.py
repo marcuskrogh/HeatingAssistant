@@ -2479,8 +2479,10 @@ class HeatingRuntime(
         now_utc = now_local.astimezone(timezone.utc)
         effective = self._resolve_effective_params(now_local=now_local)
         n_steps, dt = self._mpc_horizon_grid()
+        # Sample 0 is now. The OCP penalises air at now+(k+1)·dt, so live
+        # control needs one extra schedule sample, matching Tuning preview.
         trajectory = self._build_control_trajectory(
-            n_steps=max(n_steps, 1),
+            n_steps=max(n_steps, 1) + 1,
             dt_seconds=dt,
             now_local=now_local,
             current_effective=effective,

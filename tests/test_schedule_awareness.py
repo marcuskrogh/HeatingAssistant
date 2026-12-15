@@ -208,12 +208,14 @@ def test_controller_compute_passes_schedule_trajectory_to_mpc_step(monkeypatch) 
 
     monkeypatch.setattr(ctrl._mpc, "step", _fake_step)
 
+    # Sample 0 is now. The horizon is 3, so the trajectory carries the extra
+    # sample the OCP reads at now+(k+1)·dt. Input weights stay on sample k.
     traj = ControlTrajectory(
-        setpoints={"living_room": np.array([21.0, 22.0, 23.0])},
-        comfort_offsets={"living_room": np.array([2.0, 1.5, 1.0])},
-        q_scales={"living_room": np.array([1.0, 1.2, 1.4])},
-        r_scales={"living_room": np.array([1.0, 0.8, 0.6])},
-        enabled_steps={"living_room": np.ones(3, dtype=bool)},
+        setpoints={"living_room": np.array([21.0, 22.0, 23.0, 24.0])},
+        comfort_offsets={"living_room": np.array([2.0, 1.5, 1.0, 0.5])},
+        q_scales={"living_room": np.array([1.0, 1.2, 1.4, 1.6])},
+        r_scales={"living_room": np.array([1.0, 0.8, 0.6, 0.4])},
+        enabled_steps={"living_room": np.ones(4, dtype=bool)},
     )
 
     ctrl.compute(
@@ -223,9 +225,9 @@ def test_controller_compute_passes_schedule_trajectory_to_mpc_step(monkeypatch) 
         control_trajectory=traj,
     )
 
-    assert np.allclose(captured["x_ref_abs_seq"][:, 0], [21.0, 22.0, 23.0])
-    assert np.allclose(captured["offset_seq"][:, 0], [2.0, 1.5, 1.0])
-    assert np.allclose(captured["q_scale_seq"][:, 0], [1.0, 1.2, 1.4])
+    assert np.allclose(captured["x_ref_abs_seq"][:, 0], [22.0, 23.0, 24.0])
+    assert np.allclose(captured["offset_seq"][:, 0], [1.5, 1.0, 0.5])
+    assert np.allclose(captured["q_scale_seq"][:, 0], [1.2, 1.4, 1.6])
     assert np.allclose(captured["r_scale_seq"][:, 0], [1.0, 0.8, 0.6])
 
 

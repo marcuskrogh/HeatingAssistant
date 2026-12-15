@@ -220,7 +220,8 @@ def test_tick_solves_with_the_forecast_series_not_the_current_value(tmp_path: Pa
     _assert_varying_series([value for value in kwargs["ghi_forecast"] if value is not None])
     trajectory = kwargs["control_trajectory"]
     enabled = list(trajectory.enabled_steps["Living Room"])
-    assert len(enabled) == horizon
+    # One extra sample: OCP step k reads the schedule at now+(k+1)·dt.
+    assert len(enabled) == horizon + 1
     assert any(enabled) and not all(enabled)
     stored = runtime.control_engine._controller.outdoor_forecast
     assert list(stored) == pytest.approx(kwargs["outdoor_forecast"])
