@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.15
+
+- Between planner samples, a climate unit keeps the offset from the last sample. When its own temperature reading changes, the target is rewritten as that reading plus the offset, on the 0.5 °C step, at most once a minute per zone, and never past the offset the planner commanded. This is the default (`climate_offset_hold`). Turning it off leaves the sample as the only write. A step test and a watch-only room are left alone (PR #715).
+
 # 2026.12.14
 
 - Living Room heat pump: full heating now asks for the configured maximum setpoint offset (5 K above the unit's own reading) instead of a hidden 3 K. The offset rises in a straight line with the command, so 100 % asks for more than 75 %. The setpoint is kept inside the range the climate entity reports itself (its own min_temp and max_temp); there is no built-in temperature limit.
