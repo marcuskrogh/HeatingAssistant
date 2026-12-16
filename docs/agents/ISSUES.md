@@ -1,6 +1,6 @@
 # Issues
 
-Continuity mirror for Jira (`SWD`). Upsert rows on create / transition / handoff.
+Historical Jira mirror for project SWD. Kept as history from 14 Dec 2026, when the tracker moved to Linear (workspace https://linear.app/krogh-projects, team PRO, project HeatingAssistant, P-PRO-2). Do not add or update rows. New work is a PRO issue. Status lives in Linear, not in this file.
 
 | Key | Type | Title | Status | Parent | Artifact | Next |
 |-----|------|-------|--------|--------|----------|------|
@@ -306,6 +306,9 @@ Continuity mirror for Jira (`SWD`). Upsert rows on create / transition / handoff
 | SWD-248 | Task | [Bug] stop NMPC hang (executor, timeout, SciPy horizon cap) | Done | — | — | Done — superseded by SWD-254; PR #542 closed |
 
 ## Log
+
+Frozen with the table above on 14 Dec 2026. Do not append. Later status belongs on the Linear issue.
+
 - 2026-09-25 — `/ship` SWD-571 via PR #692 (`39708164`): Overview MPC Load can show above 100% when the planner overruns; review CLEAN (focused); changelog `# 2026.09.36`. Next: Done.
 - 2026-09-21 — `/review-fix` SWD-571 CLEAN (focused): 0 blockers / 0 should-fix. COMMENT review (cannot APPROVE own PR). Next `/ship SWD-571`.
 - 2026-09-21 — `/implement` SWD-571: uncap `mpcLoadPercent`; 108.8 s / 90 s → 121%. Gauge bar still saturates at 100% width. Dual tree synced. Next `/review-fix SWD-571`.

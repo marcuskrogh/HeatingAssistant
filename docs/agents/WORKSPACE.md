@@ -6,19 +6,18 @@ Agreed agent workspace setup for this repository.
 
 | Field | Value |
 |-------|-------|
-| Provider | jira |
-| Mirror to markdown | true |
-| Mirror path | docs/agents/ISSUES.md |
+| Provider | linear |
+| Mirror to markdown | false |
 
 ### Provider settings
 
-#### jira
+#### linear
 | Field | Value |
 |-------|-------|
-| Site | https://marcusknielsen.atlassian.net |
-| Project key | SWD |
-| Auth | Atlassian MCP (fallback: env JIRA_EMAIL + JIRA_API_TOKEN) |
-| Override file | docs/agents/jira.md (optional) |
+| Team key | PRO |
+| Project | HeatingAssistant |
+| Waiting status | Waiting For Marcus |
+| API | Linear MCP or LINEAR_API_KEY |
 
 ## Artifacts
 
@@ -26,7 +25,7 @@ Agreed agent workspace setup for this repository.
 |----------|------|
 | Agents dir | docs/agents |
 | Workspace | docs/agents/WORKSPACE.md |
-| Continuity mirror | docs/agents/ISSUES.md |
+| Jira mirror (history) | docs/agents/ISSUES.md |
 | Roadmap | docs/ROADMAP.md |
 | Plan | docs/agents/PLAN-<slug>.md |
 | Changelog | heating_assistant/CHANGELOG.md |
@@ -40,10 +39,12 @@ Agreed agent workspace setup for this repository.
 | Field | Value |
 |-------|-------|
 | Base branch | main |
-| Branch pattern | `swd-<n>-<short-description>` |
-| Open PR by default | true |
-| Merge strategy | squash (from 28 Nov 2026; see the home repo decision) |
+| Branch pattern | `pro-<n>-<short-description>` |
+| Open PR by default | true, **as a draft** (agents never mark it ready or merge it) |
+| Merge strategy | squash; Marcus merges |
 | Require `gh` for review/ship | true |
+
+Pull requests always stay drafts. An agent never marks a pull request ready for review and never merges it. Marcus merges. A HeatingAssistant issue is **Done** only after Marcus merges the pull request.
 
 ## Pipeline
 
@@ -56,4 +57,7 @@ Agreed agent workspace setup for this repository.
 ## Notes
 
 - Do not invent workspace defaults if this file is missing — re-run `/setup`.
-- Cloud Agents may still need a `cursor/…` branch prefix for the hosting environment; map to `swd-<n>-…` in titles, PR text, and Jira links.
+- Tracker moved from Jira SWD to Linear PRO on 14 Dec 2026. Linear is the single tracker: workspace https://linear.app/krogh-projects, team PRO, project HeatingAssistant (P-PRO-2). Jira SWD is retired for new work: do not create or update SWD tickets. New work gets a PRO issue.
+- Existing SWD keys and `docs/agents/ISSUES.md` stay as history. That file is not a live mirror. Do not add or update rows.
+- Cloud hosts that need a `cursor/…` prefix keep it and put the PRO key in the title.
+- Work that only Marcus can unblock uses the Linear state **Waiting For Marcus**.
