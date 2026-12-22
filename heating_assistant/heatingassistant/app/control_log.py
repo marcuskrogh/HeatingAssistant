@@ -1,4 +1,4 @@
-"""Append-only control log (schema 2) and read-only export.
+"""Append-only control log (schema 3) and read-only export.
 
 Day files live at ``<data_dir>/control_log/<instance>/<YYYY-MM-DD>.<kind>.jsonl``.
 Files at least two UTC days old are gzipped. Tick and parameter files follow
@@ -27,6 +27,7 @@ from heatingassistant.engine import const
 SCHEMA = const.CONTROL_LOG_SCHEMA
 GZIP_AFTER_DAYS = const.CONTROL_LOG_GZIP_AFTER_DAYS
 SINCE = "2026.11.0"
+SINCE_SCHEMA3 = "2026.12.17"
 KINDS = ("tick", "plan", "params")
 _FILE_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2})\.(tick|plan|params)\.jsonl(\.gz)?$"
@@ -40,6 +41,8 @@ _FIXED_COLUMNS: tuple[tuple[str, str, str, str], ...] = (
     ("origin", "origin", "", "control_log, or id_history when the row is back-filled"),
     ("d_outdoor_degC", "d_outdoor", "°C", "Outdoor temperature used by the step"),
     ("price_per_kWh", "price", "currency/kWh", "Electricity price used by the step"),
+    ("d_wind_mps", "d_wind_mps", "m/s", "Realized outdoor wind speed"),
+    ("control_source", "control_source", "", "builtin_nmpc, step_test, or watch_only"),
     ("plan_id", "plan_id", "", "Identifier of the plan installed at this step"),
     ("params_hash", "params_hash", "", "Hash of the parameter set in force"),
     ("app_version", "app_version", "", "App version that wrote the row"),
@@ -68,9 +71,11 @@ _SOURCE_COLUMNS: tuple[tuple[str, str, str, str], ...] = (
     ("{slug}_u_planned0", "u_planned0", "", "First control fraction of the installed plan"),
     ("{slug}_phi", "phi", "", "Emitter filter state"),
     ("{slug}_hp_target_written_degC", "hp_target_written", "°C", "Climate target computed for the write, logged only"),
+    ("{slug}_hp_target_readback_degC", "hp_target_readback", "°C", "Climate entity temperature read-back, logged only"),
     ("{slug}_hp_internal_temp_degC", "hp_internal_temp", "°C", "Heat pump internal temperature, logged only"),
     ("{slug}_hp_offset_K", "hp_offset", "K", "Written target minus internal temperature, logged only"),
     ("{slug}_hvac_mode", "hvac_mode", "", "HVAC mode of the computed write payload"),
+    ("{slug}_fan_mode", "fan_mode", "", "Climate entity fan mode read-back, logged only"),
     ("{slug}_p_el_metered_W", "p_el_metered_W", "W", "Electric power inferred from the energy meter, logged only"),
     ("{slug}_energy_kwh", "energy_kwh", "kWh", "Heat pump energy meter reading, logged only"),
 )
@@ -106,6 +111,8 @@ _LAST_VALUE_FIELDS = {
     "schema",
     "window_open",
     "hvac_mode",
+    "fan_mode",
+    "control_source",
     "y_sensors",
     "rooms",
     "sources",
@@ -216,6 +223,14 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_SCHEMA3_TICK_FIELDS = {
+    "d_wind_mps",
+    "control_source",
+    "hp_target_readback",
+    "fan_mode",
+}
+
+
 def _column_docs(
     rows: tuple[tuple[str, str, str, str], ...],
     *,
@@ -231,7 +246,7 @@ def _column_docs(
                 "csv_header": csv_header,
                 "unit": unit,
                 "meaning": meaning,
-                "since": SINCE,
+                "since": SINCE_SCHEMA3 if name in _SCHEMA3_TICK_FIELDS else SINCE,
             }
         )
     return docs
@@ -290,20 +305,23 @@ def export_schema(
                         "name": name,
                         "unit": unit,
                         "meaning": meaning,
-                        "since": SINCE,
+                        "since": since,
                     }
-                    for name, unit, meaning in (
-                        ("plan_id", "", "Identifier of this solve"),
-                        ("t_start", "s", "Solve timestamp"),
-                        ("t_end", "s", "End of the planned horizon"),
-                        ("epoch", "s", "Plan epoch passed to the installer"),
-                        ("status", "", "accepted, rejected, timeout, or watchdog"),
-                        ("cost", "", "Accepted-test cost"),
-                        ("cost_zero", "", "Cost of the zero-heat plan"),
-                        ("nit", "", "Solver iterations"),
-                        ("U", "", "Planned control trajectory"),
-                        ("T_ref", "", "Planned air-temperature trajectory"),
-                        ("x0", "", "Estimator state at the solve"),
+                    for name, unit, meaning, since in (
+                        ("plan_id", "", "Identifier of this solve", SINCE),
+                        ("t_start", "s", "Solve timestamp", SINCE),
+                        ("t_end", "s", "End of the planned horizon", SINCE),
+                        ("epoch", "s", "Plan epoch passed to the installer", SINCE),
+                        ("status", "", "accepted, rejected, timeout, or watchdog", SINCE),
+                        ("cost", "", "Accepted-test cost", SINCE),
+                        ("cost_zero", "", "Cost of the zero-heat plan", SINCE),
+                        ("nit", "", "Solver iterations", SINCE),
+                        ("U", "", "Planned control trajectory", SINCE),
+                        ("T_ref", "", "Planned air-temperature trajectory", SINCE),
+                        ("x0", "", "Estimator state at the solve", SINCE),
+                        ("duration_s", "s", "Wall-clock NMPC solve duration", SINCE_SCHEMA3),
+                        ("timed_out", "", "True when the solve hit its time budget", SINCE_SCHEMA3),
+                        ("forecasts", "", "Point-in-time horizon forecasts passed to the solver", SINCE_SCHEMA3),
                     )
                 ],
                 "csv_headers": None,
@@ -444,6 +462,8 @@ def _flatten_tick(
         "origin": record.get("origin") or "control_log",
         "d_outdoor_degC": record.get("d_outdoor"),
         "price_per_kWh": record.get("price"),
+        "d_wind_mps": record.get("d_wind_mps"),
+        "control_source": record.get("control_source"),
         "plan_id": record.get("plan_id"),
         "params_hash": record.get("params_hash"),
         "app_version": record.get("app_version"),
@@ -476,9 +496,11 @@ def _flatten_tick(
         flat[f"{slug}_u_planned0"] = fields.get("u_planned0")
         flat[f"{slug}_phi"] = fields.get("phi")
         flat[f"{slug}_hp_target_written_degC"] = fields.get("hp_target_written")
+        flat[f"{slug}_hp_target_readback_degC"] = fields.get("hp_target_readback")
         flat[f"{slug}_hp_internal_temp_degC"] = fields.get("hp_internal_temp")
         flat[f"{slug}_hp_offset_K"] = fields.get("hp_offset")
         flat[f"{slug}_hvac_mode"] = fields.get("hvac_mode")
+        flat[f"{slug}_fan_mode"] = fields.get("fan_mode")
         flat[f"{slug}_p_el_metered_W"] = fields.get("p_el_metered_W")
         flat[f"{slug}_energy_kwh"] = fields.get("energy_kwh")
     return flat

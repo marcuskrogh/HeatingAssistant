@@ -694,15 +694,15 @@ CONF_PARAMETER_ESTIMATION_HISTORY_DAYS = "parameter_estimation_history_days"
 #: Default number of days the integration-managed JSONL parameter-estimation history
 #: store retains data.  Independent of HA Recorder's ``purge_keep_days``.
 DEFAULT_PARAMETER_ESTIMATION_HISTORY_DAYS = 90
-#: App-owned control log (schema 2). Ticks and parameter records default to
+#: App-owned control log (schema 3). Ticks and parameter records default to
 #: 400 days; plan records default to 60. ``control_log_retention_days`` may be
 #: an int (ticks and parameters; plans stay at most 60) or a mapping
-#: ``{tick, plan, params}``.
+#: ``{tick, plan, params}``. Schema 3 is additive: schema-2 files stay readable.
 CONF_CONTROL_LOG_RETENTION_DAYS = "control_log_retention_days"
 DEFAULT_CONTROL_LOG_TICK_RETENTION_DAYS = 400
 DEFAULT_CONTROL_LOG_PLAN_RETENTION_DAYS = 60
 DEFAULT_CONTROL_LOG_PARAMS_RETENTION_DAYS = 400
-CONTROL_LOG_SCHEMA = 2
+CONTROL_LOG_SCHEMA = 3
 CONTROL_LOG_GZIP_AFTER_DAYS = 2
 #: Optional logged input. Not used by the controller.
 HEAT_PUMP_ENERGY_ENTITY = "sensor.heat_pump_energi"

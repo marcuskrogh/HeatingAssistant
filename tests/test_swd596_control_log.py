@@ -79,7 +79,7 @@ def test_one_tick_per_step_over_24h(tmp_path: Path) -> None:
     assert len(rows) == 96
     assert rows[0]["dt_actual"] is None
     assert rows[1]["dt_actual"] == _TS
-    assert all(row["schema"] == 2 for row in rows)
+    assert all(row["schema"] == 3 for row in rows)
 
 
 def test_restart_keeps_exportable_rows(tmp_path: Path) -> None:
@@ -383,7 +383,7 @@ def test_export_http_schema_and_csv(tmp_path: Path) -> None:
 
         with urlopen(f"{base_url}/api/export/schema", timeout=5) as response:
             schema = json.loads(response.read().decode("utf-8"))
-        assert schema["schema"] == 2
+        assert schema["schema"] == 3
         assert schema["kinds"]["plan"]["formats"] == ["jsonl"]
         path = (
             "/api/export?start=2026-11-01T00:00:00Z&end=2026-11-03T00:00:00Z"

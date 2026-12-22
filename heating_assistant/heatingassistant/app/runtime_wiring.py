@@ -203,6 +203,22 @@ class WiringMixin:
         else:
             self.options.pop("price_tag", None)
 
+        # Heat-pump energy meter used by the control log. Bound even when the
+        # Ingress UI never listed it, so tick records can fill energy_kwh.
+        energy_entities: list[str] = []
+        configured_energy = self.options.get("heat_pump_energy_entity")
+        if isinstance(configured_energy, str) and configured_energy.strip():
+            energy_entities.append(configured_energy.strip())
+        else:
+            energy_entities.append(const.HEAT_PUMP_ENERGY_ENTITY)
+        for source_cfg in sources_out:
+            extra = source_cfg.get("energy_entity")
+            if isinstance(extra, str) and extra.strip() and extra.strip() not in energy_entities:
+                energy_entities.append(extra.strip())
+        for index, entity_id in enumerate(energy_entities):
+            preferred = "heat_pump_energy" if index == 0 else self._entity_tag(entity_id)
+            bind(entity_id, "in", preferred)
+
         # Sensors a step test logs (electrical power, energy counter). Kept
         # across wiring rebuilds so the bridge continues to publish them.
         meters = self.options.get("step_test_meter_entities") or []
