@@ -390,6 +390,7 @@ def coerce_climate_attrs(attributes: Mapping[str, Any] | None) -> dict[str, Any]
         "temperature",
         "hvac_modes",
         "hvac_action",
+        "fan_mode",
         "min_temp",
         "max_temp",
     ):

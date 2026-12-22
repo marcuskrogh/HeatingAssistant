@@ -29,6 +29,7 @@ from heatingassistant.app.series import filtered_room_temperature, room_heat_los
 from heatingassistant.engine import const
 from heatingassistant.engine.naming import room_slug
 from heatingassistant.engine.parameter_lifecycle import estimated_params_snapshot
+from heatingassistant.engine.weather import parse_wind_forecast, wind_unit_factor
 
 _logger = logging.getLogger(__name__)
 
@@ -47,6 +48,24 @@ def _slug(value: Any) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
     return room_slug(value)
+
+
+def _json_float_series(value: Any) -> list[float | None]:
+    ready = json_ready(value)
+    if ready is None:
+        return []
+    if isinstance(ready, (int, float)) and not isinstance(ready, bool):
+        number = _finite(ready)
+        return [number]
+    if not isinstance(ready, list):
+        return []
+    series: list[float | None] = []
+    for item in ready:
+        if item is None:
+            series.append(None)
+            continue
+        series.append(_finite(item))
+    return series
 
 
 class ControlLogMixin:
@@ -151,6 +170,8 @@ class ControlLogMixin:
     def _build_tick_record(self, now: float, dt_actual: float | None) -> dict[str, Any]:
         outdoor = _finite(self._outdoor_temperature())
         price = _finite(self._electricity_price_value())
+        wind = self._control_log_wind_mps()
+        control_source = self._control_log_control_source()
         controller = getattr(self.control_engine, "_controller", None)
         innovation = list(getattr(controller, "last_innovation", None) or [])
         predictions = []
@@ -227,8 +248,17 @@ class ControlLogMixin:
             if isinstance(tag, str):
                 fraction = _finite(self.actuator_outputs.get(tag))
             payload = self._control_log_write_payload(source_cfg, fraction)
+            climate = self._control_log_climate_attrs(source_cfg)
             internal = _finite((payload or {}).get("_internal_temp"))
+            if internal is None:
+                internal = _finite(climate.get("current_temperature"))
             target = _finite((payload or {}).get("temperature"))
+            readback = _finite(climate.get("temperature"))
+            fan_mode = climate.get("fan_mode")
+            if not isinstance(fan_mode, str) or not fan_mode.strip():
+                fan_mode = None
+            else:
+                fan_mode = fan_mode.strip()
             offset = None
             if internal is not None and target is not None:
                 offset = target - internal
@@ -240,9 +270,11 @@ class ControlLogMixin:
                 "u_planned0": u_planned.get(name),
                 "phi": phi_by_source.get(name),
                 "hp_target_written": target,
+                "hp_target_readback": readback,
                 "hp_internal_temp": internal,
                 "hp_offset": offset,
                 "hvac_mode": None if payload is None else payload.get("hvac_mode"),
+                "fan_mode": fan_mode,
                 "p_el_metered_W": meter_power,
                 "energy_kwh": meter_energy,
             }
@@ -254,6 +286,8 @@ class ControlLogMixin:
             "dt_actual": dt_actual,
             "d_outdoor": outdoor,
             "price": price,
+            "d_wind_mps": wind,
+            "control_source": control_source,
             "plan_id": self.control_log.last_plan_id,
             "params_hash": self.control_log.last_params_hash,
             "app_version": __version__,
@@ -364,11 +398,17 @@ class ControlLogMixin:
             payload["_internal_temp"] = attrs.get("current_temperature")
         return payload
 
+    def _control_log_climate_attrs(self, source_cfg: Mapping[str, Any]) -> dict[str, Any]:
+        state_tag = source_cfg.get("state_tag")
+        attrs = self.tag_attributes.get(state_tag) if isinstance(state_tag, str) else None
+        return dict(attrs) if isinstance(attrs, Mapping) else {}
+
     def _control_log_meter(self, now: float) -> tuple[float | None, float | None]:
-        entity = str(
-            self.options.get("heat_pump_energy_entity") or const.HEAT_PUMP_ENERGY_ENTITY
-        )
-        reading = self._control_log_entity_reading(entity)
+        reading = None
+        for entity in self._control_log_energy_entities():
+            reading = self._control_log_entity_reading(entity)
+            if reading is not None:
+                break
         try:
             power = self.control_log.note_meter(now, reading)
         except Exception:
@@ -376,13 +416,118 @@ class ControlLogMixin:
             power = None
         return reading, power
 
+    def _control_log_energy_entities(self) -> list[str]:
+        found: list[str] = []
+        configured = self.options.get("heat_pump_energy_entity")
+        default = (
+            configured.strip()
+            if isinstance(configured, str) and configured.strip()
+            else const.HEAT_PUMP_ENERGY_ENTITY
+        )
+        found.append(default)
+        for source in self._heat_sources():
+            extra = source.get("energy_entity")
+            if isinstance(extra, str) and extra.strip() and extra.strip() not in found:
+                found.append(extra.strip())
+        return found
+
     def _control_log_entity_reading(self, entity_id: str) -> float | None:
         for binding in self.bindings:
             if binding.direction == "in" and binding.entity_id == entity_id:
                 value = _finite(self.tag_values.get(binding.tag))
                 if value is not None:
                     return value
-        return _finite(self.tag_values.get(entity_id))
+        value = _finite(self.tag_values.get(entity_id))
+        if value is not None:
+            return value
+        if entity_id == const.HEAT_PUMP_ENERGY_ENTITY:
+            return _finite(self.tag_values.get("heat_pump_energy"))
+        return None
+
+    def _control_log_weather_attrs(self) -> dict[str, Any]:
+        weather_tag = self.options.get("weather_tag") or "weather_forecast"
+        if not isinstance(weather_tag, str) or not weather_tag:
+            weather_tag = "weather_forecast"
+        attrs = None
+        getter = getattr(self, "_attrs_for_disturbance", None)
+        if callable(getter):
+            attrs = getter(weather_tag)
+        if not isinstance(attrs, Mapping):
+            attrs = self.tag_attributes.get(weather_tag)
+        return dict(attrs) if isinstance(attrs, Mapping) else {}
+
+    def _control_log_wind_mps(self) -> float | None:
+        wind_entity = self.options.get("wind_speed_entity")
+        if isinstance(wind_entity, str) and wind_entity.strip():
+            reading = self._control_log_entity_reading(wind_entity.strip())
+            if reading is not None:
+                return max(0.0, reading)
+            for binding in self.bindings:
+                if binding.direction == "in" and binding.entity_id == wind_entity.strip():
+                    attrs = self.tag_attributes.get(binding.tag)
+                    if isinstance(attrs, Mapping):
+                        raw = _finite(attrs.get("wind_speed"))
+                        if raw is None:
+                            raw = _finite(self.tag_values.get(binding.tag))
+                        if raw is not None:
+                            factor = wind_unit_factor(attrs.get("wind_speed_unit") or attrs.get("unit_of_measurement"))
+                            return max(0.0, raw * factor)
+        attrs = self._control_log_weather_attrs()
+        raw = _finite(attrs.get("wind_speed"))
+        if raw is None:
+            return None
+        factor = wind_unit_factor(attrs.get("wind_speed_unit"))
+        return max(0.0, raw * factor)
+
+    def _control_log_wind_forecast(self, now: Any = None) -> list[float] | None:
+        attrs = self._control_log_weather_attrs()
+        forecast = attrs.get("forecast")
+        if not isinstance(forecast, list) or not forecast:
+            return None
+        try:
+            timing = self.control_engine._nmpc_timing(self.control_engine.config)
+            horizon = int(timing.n_fast)
+            dt_s = float(timing.dt_s)
+        except Exception:
+            horizon = int(self.options.get("horizon", const.DEFAULT_HORIZON) or 1)
+            dt_s = float(
+                self.options.get("update_interval", const.DEFAULT_UPDATE_INTERVAL)
+                or const.DEFAULT_UPDATE_INTERVAL
+            )
+        current = self._control_log_wind_mps()
+        try:
+            series = parse_wind_forecast(
+                [row for row in forecast if isinstance(row, Mapping)],
+                horizon=max(1, horizon),
+                dt=dt_s,
+                now=now,
+                current_wind=current,
+                unit=attrs.get("wind_speed_unit"),
+            )
+        except Exception:
+            return None
+        if not series:
+            return None
+        return [None if _finite(value) is None else float(value) for value in series]
+
+    def _control_log_control_source(self) -> str:
+        step_tests = getattr(self, "step_tests", None)
+        held = getattr(step_tests, "held_output_tags", None)
+        if callable(held):
+            try:
+                if held():
+                    return "step_test"
+            except Exception:
+                pass
+        if not bool(self.options.get("system_enabled", False)):
+            return "watch_only"
+        sources = list(self._heat_sources())
+        if sources and all(bool(source.get("watch_only")) for source in sources):
+            return "watch_only"
+        rooms = list(self._rooms())
+        if rooms and all(bool(room.get("watch_only")) for room in rooms):
+            return "watch_only"
+        return "builtin_nmpc"
 
     def _record_control_log_params(self, now: float | None = None) -> None:
         try:
@@ -507,6 +652,8 @@ class ControlLogMixin:
                 x0 = json_ready(controller._ekf.x_hat)
             except Exception:
                 x0 = None
+        duration = _finite(getattr(self, "_last_nmpc_duration_s", None))
+        timed_out = bool(payload.get("timed_out")) or str(payload.get("status") or "") == "timeout"
         self.control_log.append(
             {
                 "schema": SCHEMA,
@@ -523,10 +670,51 @@ class ControlLogMixin:
                 "U": json_ready(payload.get("u_star")),
                 "T_ref": json_ready(payload.get("t_ref")),
                 "x0": x0,
+                "duration_s": duration,
+                "timed_out": timed_out,
+                "forecasts": self._control_log_plan_forecasts(payload),
                 "message": None if payload.get("message") is None else str(payload.get("message"))[:500],
                 "app_version": __version__,
             }
         )
+
+    def _control_log_plan_forecasts(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Point-in-time horizon arrays from the solve, never a later snapshot."""
+
+        staged = getattr(self.control_engine, "_nmpc_worker_kwargs", None) or getattr(
+            self.control_engine, "_nmpc_last_kwargs", {}
+        )
+        if not isinstance(staged, Mapping):
+            staged = {}
+        outdoor = payload.get("outdoor_forecast")
+        if outdoor is None:
+            outdoor = staged.get("outdoor_forecast")
+        solar = payload.get("solar_forecast")
+        price = payload.get("price_forecast")
+        if price is None:
+            price = staged.get("price_forecast")
+        wind = payload.get("wind_forecast")
+        if wind is None:
+            wind = getattr(self, "_nmpc_plan_wind", None)
+        if wind is None:
+            wind = self._control_log_wind_forecast()
+        lo = payload.get("t_min")
+        if lo is None:
+            lo = payload.get("lo")
+        hi = payload.get("t_max")
+        if hi is None:
+            hi = payload.get("hi")
+        forecasts: dict[str, Any] = {
+            "d_outdoor": _json_float_series(outdoor),
+            "d_solar": json_ready(solar) if solar is not None else [],
+            "price": _json_float_series(price),
+            "lo": json_ready(lo) if lo is not None else [],
+            "hi": json_ready(hi) if hi is not None else [],
+        }
+        wind_series = _json_float_series(wind)
+        if wind_series:
+            forecasts["wind"] = wind_series
+        return forecasts
 
 
 def content_type_for(spec: ExportQuery) -> str:

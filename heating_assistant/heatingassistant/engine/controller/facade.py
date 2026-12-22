@@ -1407,6 +1407,9 @@ class HeatingMPCController:
         plan["outdoor_forecast"] = list(outdoor_seq)
         plan["price_forecast"] = list(solved_price)
         plan["solar_forecast"] = [dict(step) for step in solar_seq]
+        # Comfort bounds actually passed into this solve, for the control log.
+        plan["t_min"] = t_min
+        plan["t_max"] = t_max
         self._total_computes += 1
         return plan
 

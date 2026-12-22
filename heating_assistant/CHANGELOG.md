@@ -4,6 +4,10 @@ User-facing notes for the HeatingAssistant Home Assistant App. Supervisor
 shows the section whose heading matches the version being installed. Headings
 must be the exact calendar version on its own line.
 
+# 2026.12.17
+
+- The control log records heat-pump energy, climate read-back, wind, and who is in charge of each step. Planner records keep the forecast the solver actually used, plus how long the solve took. Older log files still export. The controller is unchanged.
+
 # 2026.12.16
 
 - Comfort schedule changes apply at the predicted sample time, not one sample later. Preheat and precool start in time for the new band instead of waiting until after the first violation.

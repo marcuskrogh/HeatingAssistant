@@ -880,6 +880,9 @@ class HeatingRuntime(
         )
         self._last_control_trajectory = schedule_ctx["trajectory"]
         self._last_effective_params = schedule_ctx["effective"]
+        self._nmpc_plan_wind = self._control_log_wind_forecast(
+            now=schedule_ctx["now_utc"]
+        )
         self.control_engine.stage_nmpc_inputs(
             outdoor,
             comfort_offsets=schedule_ctx["comfort_offsets"],

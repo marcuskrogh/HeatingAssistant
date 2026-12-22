@@ -63,7 +63,11 @@ def test_runtime_loads_options_and_exposes_status(tmp_path) -> None:
 
     assert status["instance_id"] == "haos"
     assert status["mqtt_broker"] == "mqtt://broker"
-    assert status["bindings_count"] == 1
+    assert status["bindings_count"] == 2
+    assert any(
+        item["entity_id"] == "sensor.heat_pump_energi" and item["direction"] == "in"
+        for item in runtime.binding_dicts()
+    )
     assert status["rooms"][0]["name"] == "living"
 
 

@@ -104,13 +104,13 @@ async def test_tag_only_rooms_remain_compatible(tmp_path: Path) -> None:
         },
     )
     assert runtime.options["rooms"][0]["temp_tags"] == ["living_temp_1"]
-    assert runtime.binding_dicts() == [
-        {
-            "tag": "living_temp_1",
-            "entity_id": "sensor.living",
-            "direction": "in",
-        }
-    ]
+    assert {
+        (item["tag"], item["entity_id"], item["direction"])
+        for item in runtime.binding_dicts()
+    } == {
+        ("living_temp_1", "sensor.living", "in"),
+        ("heat_pump_energy", "sensor.heat_pump_energi", "in"),
+    }
 
 
 def test_entity_picker_supports_manual_entity_id_entry() -> None:
